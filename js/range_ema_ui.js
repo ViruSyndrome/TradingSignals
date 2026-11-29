@@ -3518,17 +3518,9 @@ const RangeEmaUI = {
 
         const levels = [
           { v: red.high, style: 'rgba(244, 63, 94, 0.95)', w: 1.8, dash: [], txt: `${rLbl} Red H ${fmtV(red.high)}`, pos: 'top' },
-          { v: mid, style: 'rgba(250, 204, 21, 0.55)', w: 1.0, dash: [3, 3], txt: `50%`, pos: 'top' },
+          { v: mid, style: 'rgba(250, 204, 21, 0.65)', w: 1.1, dash: [3, 3], txt: `50% ${fmtV(mid)}`, pos: 'top' },
           { v: red.low, style: 'rgba(244, 63, 94, 0.95)', w: 1.8, dash: [], txt: `${rLbl} Red L ${fmtV(red.low)}`, pos: 'bot' },
         ];
-        if (height > 0) {
-          for (let m = 1; m <= 16; m++) {
-            const upV = red.high + m * height;
-            const dnV = red.low - m * height;
-            levels.push({ v: upV, style: 'rgba(74, 222, 128, 0.72)', w: 1.25, dash: [], txt: `+${m}× ${fmtV(upV)}`, pos: 'top' });
-            levels.push({ v: dnV, style: 'rgba(251, 146, 60, 0.78)', w: 1.25, dash: [], txt: `-${m}× ${fmtV(dnV)}`, pos: 'bot' });
-          }
-        }
         ctx.font = compact
           ? 'bold 8px Outfit, system-ui, sans-serif'
           : 'bold 9px Outfit, system-ui, sans-serif';
@@ -4589,6 +4581,30 @@ const RangeEmaUI = {
       ema5Slice = isRenkoMode ? fullEma5 : fullEma5.slice(visStart, visStart + bars.length);
     }
 
+    // Volatility Band around EMA 30 (±1.5x ATR(14))
+    const vbBars = isRenkoMode ? bars : row.bars;
+    const vbFullEma = isRenkoMode ? emaS : this._emaSeries(vbBars.map((b) => b.c), c.emaSlow || 30);
+    const vbUpper = new Array(vbBars.length).fill(null);
+    const vbLower = new Array(vbBars.length).fill(null);
+    let atr14 = null;
+    let trSum14 = 0;
+    for (let k = 1; k < vbBars.length; k++) {
+      const tr = Math.max(
+        vbBars[k].h - vbBars[k].l,
+        Math.abs(vbBars[k].h - vbBars[k - 1].c),
+        Math.abs(vbBars[k].l - vbBars[k - 1].c),
+      );
+      if (k < 14) trSum14 += tr;
+      else if (k === 14) { trSum14 += tr; atr14 = trSum14 / 14; }
+      else atr14 = (atr14 * 13 + tr) / 14;
+      if (atr14 != null && vbFullEma[k] != null) {
+        vbUpper[k] = +(vbFullEma[k] + 1.5 * atr14).toFixed(4);
+        vbLower[k] = +(vbFullEma[k] - 1.5 * atr14).toFixed(4);
+      }
+    }
+    const vbUpperSlice = isRenkoMode ? vbUpper : vbUpper.slice(visStart, visStart + bars.length);
+    const vbLowerSlice = isRenkoMode ? vbLower : vbLower.slice(visStart, visStart + bars.length);
+
     // Invisible close series: hit-testing + tooltip OHLC (candles drawn by plugin)
     const datasets = [
       {
@@ -4614,6 +4630,29 @@ const RangeEmaUI = {
         tension: 0.1,
         order: 2,
       }] : []),
+      {
+        label: 'EMA 30 Vol Band +1.5×ATR',
+        data: vbUpperSlice,
+        borderColor: 'rgba(148, 163, 184, 0.35)',
+        borderWidth: 1,
+        borderDash: [3, 3],
+        pointRadius: 0,
+        fill: false,
+        tension: 0.1,
+        order: 4,
+      },
+      {
+        label: 'EMA 30 Vol Band -1.5×ATR',
+        data: vbLowerSlice,
+        borderColor: 'rgba(148, 163, 184, 0.35)',
+        backgroundColor: 'rgba(148, 163, 184, 0.06)',
+        borderWidth: 1,
+        borderDash: [3, 3],
+        pointRadius: 0,
+        fill: '-1',
+        tension: 0.1,
+        order: 4,
+      },
       {
         label: `EMA ${c.emaSlow || 30}`,
         data: emaS,
@@ -4863,6 +4902,7 @@ const RangeEmaUI = {
       type: 'line',
       data: { labels, datasets },
       plugins: [
+        this._bandZonesPlugin(),
         this._priorFibPlugin(),
         this._firstRed1hPlugin(),
         this._advancedFibPlugin(),
