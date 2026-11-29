@@ -42,7 +42,7 @@ TrendRunner tracks **exactly 4 live-traded markets** (`js/config.js`, `index.htm
 1. **BTC & ETH Fib Box & Red Bar:** `16:00–17:00 America/New_York` (US Cash Close / CME Settle = `02:30–03:30 IST` winter / `01:30–02:30 IST` summer), `0 / 0.44 / 0.50 / 0.56 / 1.0`. Strategy First-Red TF = **`30m`** (24h global market rule).
 2. **NIFTY & SENSEX Intraday Red Bar Rules (Dr. Devendra / Mahakaal):**
    - **NSE/BSE trading hours are `09:15–15:30 IST`** (there is NO `15:30–15:45` candle). Strategy First-Red TF = **`5m`** (6h market rule).
-   - **All 4 Tabs (`BTC`, `ETH`, `NIFTY`, `SENSEX`):** `_bandZonesPlugin` draws the daily Fib boxes, `_firstRed1hPlugin` draws today's Red Bar box (`5m` NSE/BSE, `30m` BTC/ETH) with High / 50% Mid / Low, and `EMA 30` (Green/Red) + `±1.5× ATR(14)` Volatility Band are plotted on every chart. Do NOT draw `±1×..16×` lines or `First-bar mid`.
+   - **All 4 Tabs (`BTC`, `ETH`, `NIFTY`, `SENSEX`):** `_bandZonesPlugin` draws the daily Fib boxes, `_firstRed1hPlugin` draws today's Red Bar box (`5m` NSE/BSE, `30m` BTC/ETH) with High / 50% Mid / Low **plus dynamic stepped `±1×` Red-Bar Height shelves** (appearing only from the breakout bar forward: gold dashed while pending, solid green/red once reached), and `EMA 30` (Green/Red) + `±1.5× ATR(14)` Volatility Band are plotted on every chart. Do NOT draw static full-width `±Nx` grids or `First-bar mid`.
    - **First Candle (`09:15`)** vs **First Red Bar (skip `09:15`)**:
      - Never enter on the `09:15` candle or the First Red Bar itself.
      - **Trade 1 (Departure):** Wait for a candle to **close** cleanly outside the First Red High (LONG) or Low (SHORT).

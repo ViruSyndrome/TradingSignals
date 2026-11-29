@@ -3541,6 +3541,65 @@ const RangeEmaUI = {
           ctx.textBaseline = lv.pos === 'bot' ? 'top' : 'bottom';
           ctx.fillText(lv.txt, x0 + 6, lv.pos === 'bot' ? y + 2 : y - 2);
         }
+        // Stepped Mahakaal 1x Red-Bar Height shelves: each next step only appears from the bar where price breaks into it
+        const bars = Array.isArray(chart.$rbBars) ? chart.$rbBars : [];
+        if (height > 0 && bars.length) {
+          const shelves = [];
+          let maxStepUp = 0;
+          let maxStepDn = 0;
+          const startBar = (red.t != null && Array.isArray(times))
+            ? Math.max(0, times.findIndex((t) => t >= red.t - 1000))
+            : 0;
+          shelves.push({ v: red.high + height, startIdx: startBar, reached: false, dir: 1, step: 1 });
+          shelves.push({ v: red.low - height, startIdx: startBar, reached: false, dir: -1, step: 1 });
+
+          for (let k = startBar; k < bars.length; k++) {
+            const b = bars[k];
+            while (maxStepUp < 12 && b.c > red.high + maxStepUp * height) {
+              maxStepUp++;
+              const prevShelf = shelves.find((s) => s.dir === 1 && s.step === maxStepUp);
+              if (prevShelf) prevShelf.reached = true;
+              if (maxStepUp < 12) {
+                shelves.push({ v: red.high + (maxStepUp + 1) * height, startIdx: k, reached: false, dir: 1, step: maxStepUp + 1 });
+              }
+            }
+            while (maxStepDn < 12 && b.c < red.low - maxStepDn * height) {
+              maxStepDn++;
+              const prevShelf = shelves.find((s) => s.dir === -1 && s.step === maxStepDn);
+              if (prevShelf) prevShelf.reached = true;
+              if (maxStepDn < 12) {
+                shelves.push({ v: red.low - (maxStepDn + 1) * height, startIdx: k, reached: false, dir: -1, step: maxStepDn + 1 });
+              }
+            }
+          }
+
+          for (const sh of shelves) {
+            const y = yScale.getPixelForValue(sh.v);
+            if (!Number.isFinite(y) || y < area.top + 4 || y > area.bottom - 4) continue;
+            let sx = x0;
+            if (xScale && sh.startIdx >= 0 && sh.startIdx < bars.length) {
+              const px = xScale.getPixelForValue(sh.startIdx);
+              if (Number.isFinite(px)) sx = Math.max(area.left, px - half);
+            }
+            if (sx >= area.right) continue;
+            const col = sh.reached
+              ? (sh.dir === 1 ? 'rgba(74, 222, 128, 0.85)' : 'rgba(248, 113, 113, 0.85)')
+              : 'rgba(250, 204, 21, 0.70)';
+            ctx.strokeStyle = col;
+            ctx.lineWidth = sh.reached ? 1.5 : 1.15;
+            ctx.setLineDash(sh.reached ? [] : [4, 3]);
+            ctx.beginPath();
+            ctx.moveTo(sx, y);
+            ctx.lineTo(area.right, y);
+            ctx.stroke();
+
+            ctx.fillStyle = col;
+            ctx.textAlign = 'right';
+            ctx.textBaseline = sh.dir === 1 ? 'bottom' : 'top';
+            const tag = `${sh.dir === 1 ? '+' : '-'}${sh.step}× ${fmtV(sh.v)}`;
+            ctx.fillText(tag, area.right - 6, sh.dir === 1 ? y - 2 : y + 2);
+          }
+        }
         ctx.setLineDash([]);
         ctx.restore();
       },
