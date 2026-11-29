@@ -3517,9 +3517,9 @@ const RangeEmaUI = {
         const fmtV = (v) => Number(v).toFixed(d === 0 ? 0 : (v % 1 === 0 ? 0 : d));
 
         const levels = [
-          { v: red.high, style: 'rgba(244, 63, 94, 0.95)', w: 1.8, dash: [], txt: `${rLbl} Red H ${fmtV(red.high)}`, pos: 'top' },
-          { v: mid, style: 'rgba(250, 204, 21, 0.65)', w: 1.1, dash: [3, 3], txt: `50% ${fmtV(mid)}`, pos: 'top' },
-          { v: red.low, style: 'rgba(244, 63, 94, 0.95)', w: 1.8, dash: [], txt: `${rLbl} Red L ${fmtV(red.low)}`, pos: 'bot' },
+          { v: red.high, style: 'rgba(244, 63, 94, 0.55)', w: 1.25, dash: [], txt: `${rLbl} Red H ${fmtV(red.high)}`, pos: 'top' },
+          { v: mid, style: 'rgba(250, 204, 21, 0.38)', w: 0.9, dash: [3, 3], txt: `50% ${fmtV(mid)}`, pos: 'top' },
+          { v: red.low, style: 'rgba(244, 63, 94, 0.55)', w: 1.25, dash: [], txt: `${rLbl} Red L ${fmtV(red.low)}`, pos: 'bot' },
         ];
         ctx.font = compact
           ? 'bold 8px Outfit, system-ui, sans-serif'
@@ -3541,9 +3541,10 @@ const RangeEmaUI = {
           ctx.textBaseline = lv.pos === 'bot' ? 'top' : 'bottom';
           ctx.fillText(lv.txt, x0 + 6, lv.pos === 'bot' ? y + 2 : y - 2);
         }
-        // Stepped Mahakaal 1x Red-Bar Height shelves: each next step only appears from the bar where price breaks into it
+        // Stepped Mahakaal 1x Red-Bar Height shelves: lighter colors and only shown on chart hover so resting chart stays clean
+        const isHovering = Boolean(chart.tooltip?._active?.length || chart.$rbHoveredRedShelves);
         const bars = Array.isArray(chart.$rbBars) ? chart.$rbBars : [];
-        if (height > 0 && bars.length) {
+        if (isHovering && height > 0 && bars.length) {
           const shelves = [];
           let maxStepUp = 0;
           let maxStepDn = 0;
@@ -3583,10 +3584,10 @@ const RangeEmaUI = {
             }
             if (sx >= area.right) continue;
             const col = sh.reached
-              ? (sh.dir === 1 ? 'rgba(74, 222, 128, 0.85)' : 'rgba(245, 158, 11, 0.85)')
-              : 'rgba(148, 163, 184, 0.65)';
+              ? (sh.dir === 1 ? 'rgba(134, 239, 172, 0.45)' : 'rgba(253, 224, 71, 0.42)')
+              : 'rgba(203, 213, 225, 0.30)';
             ctx.strokeStyle = col;
-            ctx.lineWidth = sh.reached ? 1.5 : 1.15;
+            ctx.lineWidth = sh.reached ? 1.1 : 0.9;
             ctx.setLineDash(sh.reached ? [] : [4, 3]);
             ctx.beginPath();
             ctx.moveTo(sx, y);
