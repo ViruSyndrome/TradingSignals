@@ -777,6 +777,22 @@ const RangeEmaUI = {
       readout.firstRed1h = firstRed1h;
       readout.firstRedTf = firstRedTf;
       readout.firstRedLabel = firstRedLabel;
+      // Mahakaal: also compute today's First Red Bar on the visible chart timeframe (5m / 15m / 30m / 1h / 4h)
+      let chartFirstRed = null;
+      if (bars30 && bars30.length >= 4) {
+        const tfMsMap = { '5m': 5 * 60000, '15m': 15 * 60000, '30m': 30 * 60000, '1h': 3600000, '4h': 14400000 };
+        const chartBarMs = tfMsMap[tf] || 900000;
+        const chartDay = RedBarTrend.dayKey(bars30[bars30.length - 1].t, readCfg.dayMode || 'ist');
+        chartFirstRed = (tf === firstRedTf && firstRed1h)
+          ? firstRed1h
+          : RedBarTrend.firstRedBarOfSession(bars30, chartDay, {
+            ...readCfg,
+            asOfTs: nowTs,
+            barMs: chartBarMs,
+          });
+      }
+      readout.chartFirstRed = chartFirstRed || firstRed1h || null;
+      readout.chartFirstRedLabel = chartFirstRed ? tf.toUpperCase() : (firstRedLabel || tf.toUpperCase());
       if (readout.refs) {
         readout.refs.firstRed1hHigh = firstRed1h ? firstRed1h.high : null;
         readout.refs.firstRed1hLow = firstRed1h ? firstRed1h.low : null;
@@ -3462,13 +3478,13 @@ const RangeEmaUI = {
     };
   },
 
-  /** Clean First-Red High & Low lines anchored from that Red Bar forward (no box fill or Mid line so it never looks like a second Fib box). */
+  /** Mahakaal First-Red Box (High / 50% Mid / Low) + 1x, 2x, 3x Red-Bar Height extension lines on active TF across all tabs. */
   _firstRed1hPlugin() {
     return {
       id: 'rbFirstRed1h',
       afterDatasetsDraw(chart) {
         if (chart.$rbShowFirstRed === false) return;
-        const red = chart.$rbFirstRed1h;
+        const red = chart.$rbChartFirstRed || chart.$rbFirstRed1h;
         if (!red || red.isMarkWindow || red.high == null || red.low == null) return;
         const xScale = chart.scales.x;
         const yScale = chart.scales.y;
@@ -3511,33 +3527,57 @@ const RangeEmaUI = {
         const ctx = chart.ctx;
         ctx.save();
 
-        const rLbl = chart.$rbFirstRedLabel || '1H';
+        // Highlight the First Red Bar candle itself
+        if (xEnd != null && xEnd > x0) {
+          const topY = Math.min(yHi, yLo);
+          const boxH = Math.max(2, Math.abs(yLo - yHi));
+          ctx.fillStyle = 'rgba(244, 63, 94, 0.14)';
+          ctx.fillRect(x0, topY, xEnd - x0, boxH);
+          ctx.strokeStyle = 'rgba(244, 63, 94, 0.9)';
+          ctx.lineWidth = 1.4;
+          ctx.strokeRect(x0, topY, xEnd - x0, boxH);
+        }
+
+        const rLbl = chart.$rbChartFirstRedLabel || chart.$rbFirstRedLabel || '1H';
         const hm = (t) => new Date(t).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', hour12: false });
         const win = red.t != null ? ` ${hm(red.t)}–${hm(red.t + redMs)}` : '';
-        // Only the two clean horizontal H/L lines — no second box outline on the chart.
+        const height = Math.max(0, red.high - red.low);
+        const mid = (red.high + red.low) / 2;
 
         const fmtV = (v) => Number(v).toFixed(d === 0 ? 0 : (v % 1 === 0 ? 0 : d));
         const levels = [
-          { v: red.high, y: yHi, style: 'rgba(244, 63, 94, 0.92)', w: 1.5, dash: [6, 3], txt: `🟥 ${rLbl} Red${win} High ${fmtV(red.high)}`, pos: 'top' },
-          { v: red.low, y: yLo, style: 'rgba(244, 63, 94, 0.78)', w: 1.35, dash: [5, 3], txt: `🟥 ${rLbl} Red${win} Low ${fmtV(red.low)}`, pos: 'bot' },
+          { v: red.high, style: 'rgba(244, 63, 94, 0.92)', w: 1.5, dash: [6, 3], txt: `🟥 ${rLbl} Red${win} H ${fmtV(red.high)}`, pos: 'top', align: 'left' },
+          { v: mid, style: 'rgba(56, 189, 248, 0.72)', w: 1.0, dash: [3, 3], txt: `50% ${fmtV(mid)}`, pos: 'top', align: 'left' },
+          { v: red.low, style: 'rgba(244, 63, 94, 0.85)', w: 1.5, dash: [6, 3], txt: `🟥 ${rLbl} Red${win} L ${fmtV(red.low)}`, pos: 'bot', align: 'left' },
         ];
+        if (height > 0) {
+          for (const m of [1, 2, 3]) {
+            const upV = red.high + m * height;
+            const dnV = red.low - m * height;
+            levels.push({ v: upV, style: 'rgba(74, 222, 128, 0.78)', w: 1.05, dash: [4, 4], txt: `+${m}× ${fmtV(upV)}`, pos: 'top', align: 'right' });
+            levels.push({ v: dnV, style: 'rgba(251, 146, 60, 0.78)', w: 1.05, dash: [4, 4], txt: `-${m}× ${fmtV(dnV)}`, pos: 'bot', align: 'right' });
+          }
+        }
         ctx.font = compact
           ? 'bold 8px Outfit, system-ui, sans-serif'
           : 'bold 9px Outfit, system-ui, sans-serif';
         for (const lv of levels) {
-          if (lv.v == null || !Number.isFinite(lv.y) || lv.y < area.top || lv.y > area.bottom) continue;
+          if (lv.v == null) continue;
+          const y = yScale.getPixelForValue(lv.v);
+          if (!Number.isFinite(y) || y < area.top || y > area.bottom) continue;
           ctx.strokeStyle = lv.style;
           ctx.lineWidth = lv.w;
           ctx.setLineDash(lv.dash);
           ctx.beginPath();
-          ctx.moveTo(x0, lv.y);
-          ctx.lineTo(area.right, lv.y);
+          ctx.moveTo(x0, y);
+          ctx.lineTo(area.right, y);
           ctx.stroke();
 
           ctx.fillStyle = lv.style;
-          ctx.textAlign = 'left';
+          ctx.textAlign = lv.align || 'left';
           ctx.textBaseline = lv.pos === 'bot' ? 'top' : 'bottom';
-          ctx.fillText(lv.txt, x0 + 6, lv.pos === 'bot' ? lv.y + 2 : lv.y - 2);
+          const tx = lv.align === 'right' ? (area.right - 6) : (x0 + 6);
+          ctx.fillText(lv.txt, tx, lv.pos === 'bot' ? y + 2 : y - 2);
         }
         ctx.setLineDash([]);
         ctx.restore();
@@ -3635,15 +3675,7 @@ const RangeEmaUI = {
         }
 
         const lines = [];
-        const fbTag = adv.firstBar?.barMs >= 15 * 60000 ? '15m ' : (adv.firstBar?.barMs === 5 * 60000 ? '5m ' : '');
         const frTag = adv.firstRed?.barMs >= 15 * 60000 ? '15m ' : (adv.firstRed?.barMs === 5 * 60000 ? '5m ' : '');
-        if (adv.firstBar?.fibs?.median != null) {
-          lines.push({
-            v: adv.firstBar.fibs.median,
-            c: 'rgba(56, 189, 248, 0.95)',
-            label: `First-bar ${fbTag}mid ${fmt(adv.firstBar.fibs.median)}`,
-          });
-        }
         if (adv.firstRed?.fibs?.median != null) {
           lines.push({
             v: adv.firstRed.fibs.median,
@@ -5551,8 +5583,10 @@ const RangeEmaUI = {
       : dayBands;
     this._chart.$rbFirstRed1h = o.firstRed1h || null;
     this._chart.$rbFirstRedLabel = o.firstRedLabel || '1H';
+    this._chart.$rbChartFirstRed = o.chartFirstRed || null;
+    this._chart.$rbChartFirstRedLabel = o.chartFirstRedLabel || o.firstRedLabel || tf.toUpperCase();
     this._chart.$rbFirstRedFibs = o.firstRedFibs || o.playbook?.redSetup?.fibs || null;
-    this._chart.$rbShowFirstRed = showPivot;
+    this._chart.$rbShowFirstRed = Boolean(o.chartFirstRed?.high != null || showPivot);
     this._chart.$rbAdvancedFibs = o.advancedFibs || null;
     // Paint Mid-top / Mid-edge / Open-low when a live POB X exists.
     // BTC = Asia 05:30 Trikal only (Dr Dev crypto mid-zone).

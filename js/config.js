@@ -120,8 +120,8 @@ const CONFIG = {
         ohlcLimit: { '5m': 1000, '15m': 1000, '30m': 1000, '1h': 720, '4h': 400 },
         tradeHint: 'Binance USDⓈ-M · BTCUSDT · Bot: 1h HA+EMA+CCI(200) 4x/45% · Fib 16:00–17:00 ET (01:30/02:30 IST)',
         showSessionMarkers: true,
-        // BTC uses only the single 02:30–03:30 IST mark window Fib box — no second 1H red box
-        firstRedTf: null,
+        // Mahakaal 24h global market rule: strategy First-Red TF is 30m (chart also shows First-Red + 1x/2x/3x on active TF)
+        firstRedTf: '30m',
         botMeta: {
           pm2Name: 'ha-cci-btc-trader',
           strategy: 'HA + EMA(20/50/200) + CCI(200) · Chand 4.5x ATR',
@@ -155,7 +155,7 @@ const CONFIG = {
         ohlcLimit: { '5m': 1000, '15m': 1000, '30m': 1000, '1h': 720, '4h': 400 },
         tradeHint: 'Binance USDⓈ-M · ETHUSDT · Bot: 4h AI Renko (14,6 Brick 0.5%) + EMA200 · 8% SL · 4x/45% · Fib 02:30–03:30 IST',
         showSessionMarkers: true,
-        firstRedTf: null,
+        firstRedTf: '30m',
         botMeta: {
           pm2Name: 'ai-renko-eth-trader',
           strategy: 'Crypto AI Renko (14,6 · Brick 0.5%) + EMA200 · 8% SL',
