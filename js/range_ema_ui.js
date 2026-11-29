@@ -3583,8 +3583,8 @@ const RangeEmaUI = {
             }
             if (sx >= area.right) continue;
             const col = sh.reached
-              ? (sh.dir === 1 ? 'rgba(74, 222, 128, 0.85)' : 'rgba(248, 113, 113, 0.85)')
-              : 'rgba(250, 204, 21, 0.70)';
+              ? (sh.dir === 1 ? 'rgba(74, 222, 128, 0.85)' : 'rgba(245, 158, 11, 0.85)')
+              : 'rgba(148, 163, 184, 0.65)';
             ctx.strokeStyle = col;
             ctx.lineWidth = sh.reached ? 1.5 : 1.15;
             ctx.setLineDash(sh.reached ? [] : [4, 3]);
