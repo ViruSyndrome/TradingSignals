@@ -777,22 +777,10 @@ const RangeEmaUI = {
       readout.firstRed1h = firstRed1h;
       readout.firstRedTf = firstRedTf;
       readout.firstRedLabel = firstRedLabel;
-      // Mahakaal: also compute today's First Red Bar on the visible chart timeframe (5m / 15m / 30m / 1h / 4h)
-      let chartFirstRed = null;
-      if (bars30 && bars30.length >= 4) {
-        const tfMsMap = { '5m': 5 * 60000, '15m': 15 * 60000, '30m': 30 * 60000, '1h': 3600000, '4h': 14400000 };
-        const chartBarMs = tfMsMap[tf] || 900000;
-        const chartDay = RedBarTrend.dayKey(bars30[bars30.length - 1].t, readCfg.dayMode || 'ist');
-        chartFirstRed = (tf === firstRedTf && firstRed1h)
-          ? firstRed1h
-          : RedBarTrend.firstRedBarOfSession(bars30, chartDay, {
-            ...readCfg,
-            asOfTs: nowTs,
-            barMs: chartBarMs,
-          });
-      }
-      readout.chartFirstRed = chartFirstRed || firstRed1h || null;
-      readout.chartFirstRedLabel = chartFirstRed ? tf.toUpperCase() : (firstRedLabel || tf.toUpperCase());
+      // Mahakaal rule: always use the market's strategy First-Red TF (5m for 6h NSE/BSE; 30m for 24h BTC/ETH)
+      // and project that same Red Bar box + 1x/2x/3x/4x height lines onto whichever chart TF is viewed.
+      readout.chartFirstRed = firstRed1h || null;
+      readout.chartFirstRedLabel = firstRedLabel || (firstRedTf ? firstRedTf.toUpperCase() : tf.toUpperCase());
       if (readout.refs) {
         readout.refs.firstRed1hHigh = firstRed1h ? firstRed1h.high : null;
         readout.refs.firstRed1hLow = firstRed1h ? firstRed1h.low : null;
@@ -3478,13 +3466,13 @@ const RangeEmaUI = {
     };
   },
 
-  /** Mahakaal First-Red Box (High / 50% Mid / Low) + 1x, 2x, 3x Red-Bar Height extension lines on active TF across all tabs. */
+  /** Mahakaal First-Red Box (5m on NSE/BSE, 30m on BTC/ETH) + ±1x..4x Red-Bar Height lines across all chart timeframes. */
   _firstRed1hPlugin() {
     return {
       id: 'rbFirstRed1h',
       afterDatasetsDraw(chart) {
         if (chart.$rbShowFirstRed === false) return;
-        const red = chart.$rbChartFirstRed || chart.$rbFirstRed1h;
+        const red = chart.$rbFirstRed1h || chart.$rbChartFirstRed;
         if (!red || red.isMarkWindow || red.high == null || red.low == null) return;
         const xScale = chart.scales.x;
         const yScale = chart.scales.y;
@@ -3494,9 +3482,7 @@ const RangeEmaUI = {
         const d = chart.$rbDecimals ?? 2;
 
         let x0 = area.left;
-        let xEnd = null;
         const times = chart.$rbTimes;
-        const redMs = Number(red.barMs) > 0 ? Number(red.barMs) : 3600000;
         const barStep = (Array.isArray(times) && times.length > 1 && xScale)
           ? Math.abs(xScale.getPixelForValue(1) - xScale.getPixelForValue(0))
           : 0;
@@ -3509,14 +3495,6 @@ const RangeEmaUI = {
               if (Number.isFinite(px)) x0 = Math.max(area.left, px - half);
             }
           }
-          let lastIdx = -1;
-          for (let k = 0; k < times.length; k++) {
-            if (times[k] >= red.t - 1000 && times[k] < red.t + redMs - 1000) lastIdx = k;
-          }
-          if (lastIdx >= 0) {
-            const px = xScale.getPixelForValue(lastIdx);
-            if (Number.isFinite(px)) xEnd = Math.min(area.right, px + half);
-          }
         }
         if (x0 >= area.right) return;
 
@@ -3527,35 +3505,28 @@ const RangeEmaUI = {
         const ctx = chart.ctx;
         ctx.save();
 
-        // Highlight the First Red Bar candle itself
-        if (xEnd != null && xEnd > x0) {
-          const topY = Math.min(yHi, yLo);
-          const boxH = Math.max(2, Math.abs(yLo - yHi));
-          ctx.fillStyle = 'rgba(244, 63, 94, 0.14)';
-          ctx.fillRect(x0, topY, xEnd - x0, boxH);
-          ctx.strokeStyle = 'rgba(244, 63, 94, 0.9)';
-          ctx.lineWidth = 1.4;
-          ctx.strokeRect(x0, topY, xEnd - x0, boxH);
-        }
+        // Mahakaal Red Bar Zone extending from the Red Bar forward (translucent rose box + crisp H/L borders)
+        const topY = Math.min(yHi, yLo);
+        const boxH = Math.max(2, Math.abs(yLo - yHi));
+        ctx.fillStyle = 'rgba(244, 63, 94, 0.08)';
+        ctx.fillRect(x0, topY, area.right - x0, boxH);
 
-        const rLbl = chart.$rbChartFirstRedLabel || chart.$rbFirstRedLabel || '1H';
-        const hm = (t) => new Date(t).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', hour12: false });
-        const win = red.t != null ? ` ${hm(red.t)}–${hm(red.t + redMs)}` : '';
+        const rLbl = chart.$rbFirstRedLabel || chart.$rbChartFirstRedLabel || '5M';
         const height = Math.max(0, red.high - red.low);
         const mid = (red.high + red.low) / 2;
-
         const fmtV = (v) => Number(v).toFixed(d === 0 ? 0 : (v % 1 === 0 ? 0 : d));
+
         const levels = [
-          { v: red.high, style: 'rgba(244, 63, 94, 0.92)', w: 1.5, dash: [6, 3], txt: `🟥 ${rLbl} Red${win} H ${fmtV(red.high)}`, pos: 'top', align: 'left' },
-          { v: mid, style: 'rgba(56, 189, 248, 0.72)', w: 1.0, dash: [3, 3], txt: `50% ${fmtV(mid)}`, pos: 'top', align: 'left' },
-          { v: red.low, style: 'rgba(244, 63, 94, 0.85)', w: 1.5, dash: [6, 3], txt: `🟥 ${rLbl} Red${win} L ${fmtV(red.low)}`, pos: 'bot', align: 'left' },
+          { v: red.high, style: 'rgba(244, 63, 94, 0.92)', w: 1.8, dash: [], txt: `${rLbl} Red H ${fmtV(red.high)}`, pos: 'top' },
+          { v: mid, style: 'rgba(250, 204, 21, 0.60)', w: 1.0, dash: [3, 3], txt: `50%`, pos: 'top' },
+          { v: red.low, style: 'rgba(244, 63, 94, 0.92)', w: 1.8, dash: [], txt: `${rLbl} Red L ${fmtV(red.low)}`, pos: 'bot' },
         ];
         if (height > 0) {
-          for (const m of [1, 2, 3]) {
+          for (const m of [1, 2, 3, 4]) {
             const upV = red.high + m * height;
             const dnV = red.low - m * height;
-            levels.push({ v: upV, style: 'rgba(74, 222, 128, 0.78)', w: 1.05, dash: [4, 4], txt: `+${m}× ${fmtV(upV)}`, pos: 'top', align: 'right' });
-            levels.push({ v: dnV, style: 'rgba(251, 146, 60, 0.78)', w: 1.05, dash: [4, 4], txt: `-${m}× ${fmtV(dnV)}`, pos: 'bot', align: 'right' });
+            levels.push({ v: upV, style: 'rgba(74, 222, 128, 0.72)', w: 1.35, dash: [], txt: `+${m}× ${fmtV(upV)}`, pos: 'top' });
+            levels.push({ v: dnV, style: 'rgba(251, 146, 60, 0.78)', w: 1.35, dash: [], txt: `-${m}× ${fmtV(dnV)}`, pos: 'bot' });
           }
         }
         ctx.font = compact
@@ -3564,7 +3535,7 @@ const RangeEmaUI = {
         for (const lv of levels) {
           if (lv.v == null) continue;
           const y = yScale.getPixelForValue(lv.v);
-          if (!Number.isFinite(y) || y < area.top || y > area.bottom) continue;
+          if (!Number.isFinite(y) || y < area.top + 4 || y > area.bottom - 4) continue;
           ctx.strokeStyle = lv.style;
           ctx.lineWidth = lv.w;
           ctx.setLineDash(lv.dash);
@@ -3574,10 +3545,9 @@ const RangeEmaUI = {
           ctx.stroke();
 
           ctx.fillStyle = lv.style;
-          ctx.textAlign = lv.align || 'left';
+          ctx.textAlign = 'left';
           ctx.textBaseline = lv.pos === 'bot' ? 'top' : 'bottom';
-          const tx = lv.align === 'right' ? (area.right - 6) : (x0 + 6);
-          ctx.fillText(lv.txt, tx, lv.pos === 'bot' ? y + 2 : y - 2);
+          ctx.fillText(lv.txt, x0 + 6, lv.pos === 'bot' ? y + 2 : y - 2);
         }
         ctx.setLineDash([]);
         ctx.restore();
@@ -4719,6 +4689,14 @@ const RangeEmaUI = {
         fill: false,
         tension: 0.1,
         order: 3,
+        segment: {
+          borderColor: (ctx) => {
+            const y0 = ctx.p0?.parsed?.y;
+            const y1 = ctx.p1?.parsed?.y;
+            if (!Number.isFinite(y0) || !Number.isFinite(y1)) return COL.ema30;
+            return y1 >= y0 ? '#22c55e' : '#ef4444';
+          },
+        },
       },
       ...((!isRenkoMode && inst?.id === 'ETH' && row.ethChartOverlay) ? [
         {
