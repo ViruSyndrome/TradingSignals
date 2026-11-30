@@ -2197,7 +2197,7 @@ const RangeEmaUI = {
           <span class="lg price">Candles (${this.activeTf()})</span>
           ${this.activeTf() === '30m' ? '<span class="lg ema5" style="color:#c084fc;"><i style="display:inline-block;width:10px;height:2px;background:#c084fc;vertical-align:middle;margin-right:4px;"></i>EMA 5 (stretch guide)</span>' : ''}
           <span class="lg ema30">EMA ${c.emaSlow || 30} (Green/Red)</span>
-          <span class="lg" style="color:#94a3b8;"><i style="display:inline-block;width:10px;height:6px;background:rgba(148,163,184,0.22);border:1px dashed rgba(148,163,184,0.55);vertical-align:middle;margin-right:4px;"></i>Vol Band ±1.5×ATR</span>
+          <span class="lg" style="color:#f8fafc;"><i style="display:inline-block;width:10px;height:6px;background:rgba(255,255,255,0.16);border-top:1.5px solid rgba(255,255,255,0.85);border-bottom:1.5px solid rgba(255,255,255,0.85);vertical-align:middle;margin-right:4px;"></i>Vol Band ±1.5×ATR</span>
           <span id="rbParamshaktiBadge" class="lg" style="display:none;padding:1px 7px;border-radius:999px;font-weight:700;font-size:10.5px;"></span>
           <span class="lg stop" title="Strategy First-Red candle High/Low">${o.chartFirstRedLabel || o.firstRedLabel || '1H'} Red Bar H/L</span>
           <span class="lg sess-london rb-lg-desk" title="Vertical dashed lines mark Asia, London, and NY session opens">Session opens</span>
@@ -4857,9 +4857,8 @@ const RangeEmaUI = {
       {
         label: 'EMA 30 Vol Band +1.5×ATR',
         data: vbUpperSlice,
-        borderColor: 'rgba(148, 163, 184, 0.35)',
-        borderWidth: 1,
-        borderDash: [3, 3],
+        borderColor: 'rgba(255, 255, 255, 0.78)',
+        borderWidth: 1.6,
         pointRadius: 0,
         fill: false,
         tension: 0.1,
@@ -4868,10 +4867,9 @@ const RangeEmaUI = {
       {
         label: 'EMA 30 Vol Band -1.5×ATR',
         data: vbLowerSlice,
-        borderColor: 'rgba(148, 163, 184, 0.35)',
-        backgroundColor: 'rgba(148, 163, 184, 0.06)',
-        borderWidth: 1,
-        borderDash: [3, 3],
+        borderColor: 'rgba(255, 255, 255, 0.78)',
+        backgroundColor: 'rgba(255, 255, 255, 0.09)',
+        borderWidth: 1.6,
         pointRadius: 0,
         fill: '-1',
         tension: 0.1,
