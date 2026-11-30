@@ -4893,36 +4893,6 @@ const RangeEmaUI = {
           },
         },
       },
-      ...((!isRenkoMode && inst?.id === 'ETH' && row.ethChartOverlay) ? [
-        {
-          label: 'AI Renko ST (14,6)',
-          data: (row.ethChartOverlay.stLine || []).slice(visStart, visStart + bars.length),
-          stepped: true,
-          borderWidth: 2,
-          pointRadius: 0,
-          fill: false,
-          order: 2,
-          segment: {
-            borderColor: (ctx) => {
-              const idx = visStart + ctx.p1DataIndex;
-              const tr = row.ethChartOverlay.stTrend?.[idx];
-              return tr === 1 ? '#22c55e' : '#f43f5e';
-            },
-          },
-          borderColor: '#22c55e',
-        },
-        {
-          label: 'EMA 200',
-          data: (row.ethChartOverlay.ema200 || []).slice(visStart, visStart + bars.length),
-          borderColor: 'rgba(226, 232, 240, 0.75)',
-          borderWidth: 1.5,
-          borderDash: [6, 4],
-          pointRadius: 0,
-          fill: false,
-          tension: 0.1,
-          order: 4,
-        },
-      ] : []),
     ];
 
     // Y-axis: keep it sparse. Chips carry PDH/PDL + Asia/London liquidity.
