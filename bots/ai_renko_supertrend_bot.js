@@ -544,7 +544,8 @@ async function checkModeCLiveIntrabar(activeDhan, botState) {
     }
 
     const beforeSig = `${pos.locked}|${pos.lockPrice}|${pos.peakFavPts}|${pos.atrTrailFloor}|${pos.stage3Floor}|${pos.thetaBoosted}`;
-    await advanceModeProtections(cfg, pos, spot, spot, pos.lastAtr || (SYM === 'SENSEX' ? 115 : 35), Date.now(), ' LIVE INTRABAR');
+    const intrabarTag = pos.liveOrderPlaced ? ' LIVE INTRABAR' : ' (PAPER) INTRABAR';
+    await advanceModeProtections(cfg, pos, spot, spot, pos.lastAtr || (SYM === 'SENSEX' ? 115 : 35), Date.now(), intrabarTag);
     const afterSig = `${pos.locked}|${pos.lockPrice}|${pos.peakFavPts}|${pos.atrTrailFloor}|${pos.stage3Floor}|${pos.thetaBoosted}`;
     return beforeSig !== afterSig;
   } finally {
