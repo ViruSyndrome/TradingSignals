@@ -2193,8 +2193,9 @@ const RangeEmaUI = {
         <div class="rb-chart-legend">
           <span class="lg price">Candles (${this.activeTf()})</span>
           ${this.activeTf() === '30m' ? '<span class="lg ema5" style="color:#c084fc;"><i style="display:inline-block;width:10px;height:2px;background:#c084fc;vertical-align:middle;margin-right:4px;"></i>EMA 5 (stretch guide)</span>' : ''}
-          <span class="lg ema10">EMA ${c.emaFast || 10}</span>
-          <span class="lg ema30">EMA ${c.emaSlow || 30}</span>
+          <span class="lg ema30">EMA ${c.emaSlow || 30} (Green/Red)</span>
+          <span class="lg" style="color:#94a3b8;"><i style="display:inline-block;width:10px;height:6px;background:rgba(148,163,184,0.22);border:1px dashed rgba(148,163,184,0.55);vertical-align:middle;margin-right:4px;"></i>Vol Band ±1.5×ATR</span>
+          <span id="rbParamshaktiBadge" class="lg" style="display:none;padding:1px 7px;border-radius:999px;font-weight:700;font-size:10.5px;"></span>
           <span class="lg band">${this._isFibStyle(r) ? `Mid-zone 44–56 · Fib 0/1${r.instrument?.markLabel ? ` · ${r.instrument.markLabel}` : ''}` : 'Day ranges'}</span>
           <span class="lg stop" title="First closed 1H Red candle High/Low after NSE open (09:15 bar skipped)">${o.firstRedLabel || '1H'} session box H/L</span>
           <span class="lg sess-london rb-lg-desk" title="Vertical dashed lines mark Asia, London, and NY session opens">Session opens</span>
@@ -3541,10 +3542,10 @@ const RangeEmaUI = {
           ctx.textBaseline = lv.pos === 'bot' ? 'top' : 'bottom';
           ctx.fillText(lv.txt, x0 + 6, lv.pos === 'bot' ? y + 2 : y - 2);
         }
-        // Stepped Mahakaal 1x Red-Bar Height shelves: lighter colors and only shown on chart hover so resting chart stays clean
+        // SMART Forward Targets (2) + Stepped Mahakaal 1x Red-Bar Height shelves
         const isHovering = Boolean(chart.tooltip?._active?.length || chart.$rbHoveredRedShelves);
         const bars = Array.isArray(chart.$rbBars) ? chart.$rbBars : [];
-        if (isHovering && height > 0 && bars.length) {
+        if (height > 0 && bars.length) {
           const shelves = [];
           let maxStepUp = 0;
           let maxStepDn = 0;
@@ -3574,7 +3575,17 @@ const RangeEmaUI = {
             }
           }
 
-          for (const sh of shelves) {
+          // Resting chart: SMART Forward Targets (next 2 pending Orange + latest reached Green/Red).
+          // Hovering: show all stepped shelves.
+          const lastUpReached = shelves.filter((s) => s.dir === 1 && s.reached).slice(-1);
+          const next2Up = shelves.filter((s) => s.dir === 1 && !s.reached).slice(0, 2);
+          const lastDnReached = shelves.filter((s) => s.dir === -1 && s.reached).slice(-1);
+          const next2Dn = shelves.filter((s) => s.dir === -1 && !s.reached).slice(0, 2);
+          const visibleShelves = isHovering
+            ? shelves
+            : [...lastUpReached, ...next2Up, ...lastDnReached, ...next2Dn];
+
+          for (const sh of visibleShelves) {
             const y = yScale.getPixelForValue(sh.v);
             if (!Number.isFinite(y) || y < area.top + 4 || y > area.bottom - 4) continue;
             let sx = x0;
@@ -3583,12 +3594,23 @@ const RangeEmaUI = {
               if (Number.isFinite(px)) sx = Math.max(area.left, px - half);
             }
             if (sx >= area.right) continue;
+
+            // Subtle 44%-56% target band around pending SMART targets
+            if (!sh.reached) {
+              const yBandTop = yScale.getPixelForValue(sh.v + height * 0.06);
+              const yBandBot = yScale.getPixelForValue(sh.v - height * 0.06);
+              if (Number.isFinite(yBandTop) && Number.isFinite(yBandBot) && Math.abs(yBandBot - yBandTop) >= 2) {
+                ctx.fillStyle = 'rgba(249, 115, 22, 0.08)';
+                ctx.fillRect(sx, Math.min(yBandTop, yBandBot), area.right - sx, Math.abs(yBandBot - yBandTop));
+              }
+            }
+
             const col = sh.reached
-              ? (sh.dir === 1 ? 'rgba(134, 239, 172, 0.45)' : 'rgba(253, 224, 71, 0.42)')
-              : 'rgba(203, 213, 225, 0.30)';
+              ? (sh.dir === 1 ? 'rgba(34, 197, 94, 0.55)' : 'rgba(239, 68, 68, 0.55)')
+              : 'rgba(249, 115, 22, 0.62)';
             ctx.strokeStyle = col;
-            ctx.lineWidth = sh.reached ? 1.1 : 0.9;
-            ctx.setLineDash(sh.reached ? [] : [4, 3]);
+            ctx.lineWidth = sh.reached ? 1.15 : 1.25;
+            ctx.setLineDash(sh.reached ? [] : [5, 3]);
             ctx.beginPath();
             ctx.moveTo(sx, y);
             ctx.lineTo(area.right, y);
@@ -3599,6 +3621,81 @@ const RangeEmaUI = {
             ctx.textBaseline = sh.dir === 1 ? 'bottom' : 'top';
             const tag = `${sh.dir === 1 ? '+' : '-'}${sh.step}× ${fmtV(sh.v)}`;
             ctx.fillText(tag, area.right - 6, sh.dir === 1 ? y - 2 : y + 2);
+          }
+        }
+
+        // Trikal IST Candle Windows (12:30-13:00 IST Blue & 17:30-18:00 IST Purple) on Global 24h markets
+        const instIdUp = String(chart.$rbInstId || '').toUpperCase();
+        const isGlobal24h = ['BTC', 'ETH', 'XAU'].includes(instIdUp);
+        if (isGlobal24h && bars.length && Array.isArray(times) && xScale) {
+          if (!chart.$rbIstFmt) {
+            chart.$rbIstFmt = new Intl.DateTimeFormat('en-GB', {
+              timeZone: 'Asia/Kolkata',
+              year: 'numeric',
+              month: '2-digit',
+              day: '2-digit',
+              hour: '2-digit',
+              minute: '2-digit',
+              hour12: false,
+            });
+          }
+          const trikalSlots = [
+            { hm: '12:30', label: '12:30 Trikal', col: '#38bdf8', fill: 'rgba(56, 189, 248, 0.10)', stroke: 'rgba(56, 189, 248, 0.50)' },
+            { hm: '17:30', label: '17:30 Trikal', col: '#a855f7', fill: 'rgba(168, 85, 247, 0.10)', stroke: 'rgba(168, 85, 247, 0.50)' },
+          ];
+          const latestBySlot = {};
+          for (let k = Math.max(0, bars.length - 180); k < bars.length; k++) {
+            const tMs = times[k];
+            if (!tMs) continue;
+            const parts = chart.$rbIstFmt.formatToParts(new Date(tMs));
+            const mp = Object.fromEntries(parts.map((p) => [p.type, p.value]));
+            const hm = `${mp.hour}:${mp.minute}`;
+            if (hm === '12:30' || hm === '17:30') {
+              const endMs = tMs + 30 * 60 * 1000;
+              let h = bars[k].h;
+              let l = bars[k].l;
+              let endIdx = k;
+              for (let j = k + 1; j < bars.length && times[j] < endMs; j++) {
+                h = Math.max(h, bars[j].h);
+                l = Math.min(l, bars[j].l);
+                endIdx = j;
+              }
+              latestBySlot[hm] = { startIdx: k, endIdx, h, l };
+            }
+          }
+          for (const sl of trikalSlots) {
+            const win = latestBySlot[sl.hm];
+            if (!win || win.h <= win.l) continue;
+            const px0 = xScale.getPixelForValue(win.startIdx);
+            const px1 = xScale.getPixelForValue(win.endIdx);
+            const pyT = yScale.getPixelForValue(win.h);
+            const pyB = yScale.getPixelForValue(win.l);
+            if (!Number.isFinite(px0) || !Number.isFinite(pyT) || !Number.isFinite(pyB)) continue;
+            const bx0 = Math.max(area.left, px0 - half);
+            const bx1 = Math.min(area.right, Math.max(bx0 + 6, (Number.isFinite(px1) ? px1 + half : bx0 + half * 2)));
+            if (bx1 <= area.left || bx0 >= area.right) continue;
+            ctx.fillStyle = sl.fill;
+            ctx.fillRect(bx0, pyT, bx1 - bx0, Math.max(2, pyB - pyT));
+            ctx.strokeStyle = sl.stroke;
+            ctx.lineWidth = 1.1;
+            ctx.setLineDash([]);
+            ctx.strokeRect(bx0, pyT, bx1 - bx0, Math.max(2, pyB - pyT));
+
+            const mid50 = (win.h + win.l) / 2;
+            const pyM = yScale.getPixelForValue(mid50);
+            if (Number.isFinite(pyM) && pyM > area.top + 4 && pyM < area.bottom - 4) {
+              ctx.strokeStyle = sl.stroke;
+              ctx.setLineDash([3, 3]);
+              ctx.beginPath();
+              ctx.moveTo(bx0, pyM);
+              ctx.lineTo(area.right, pyM);
+              ctx.stroke();
+              ctx.fillStyle = sl.col;
+              ctx.font = '600 9.5px Outfit, system-ui, sans-serif';
+              ctx.textAlign = 'left';
+              ctx.textBaseline = 'bottom';
+              ctx.fillText(`${sl.label} 50%`, bx0 + 4, pyM - 2);
+            }
           }
         }
         ctx.setLineDash([]);
@@ -4665,6 +4762,62 @@ const RangeEmaUI = {
     const vbUpperSlice = isRenkoMode ? vbUpper : vbUpper.slice(visStart, visStart + bars.length);
     const vbLowerSlice = isRenkoMode ? vbLower : vbLower.slice(visStart, visStart + bars.length);
 
+    // Paramshakti Research V1.0 summary: Shakti ST (EMA10) + AI Renko ST (ATR14*3) + ADX(14) + Vol Band gate
+    let paramBadge = null;
+    if (vbBars.length >= 20) {
+      const shaktiSeries = this._emaSeries(vbBars.map((b) => b.c), 10);
+      const lastB = vbBars[vbBars.length - 1];
+      const shaktiBull = lastB.c >= (shaktiSeries[vbBars.length - 1] ?? lastB.c);
+      let stDir = 1;
+      let stAtr = null;
+      let stTrSum = 0;
+      let upBand = 0;
+      let dnBand = 0;
+      let dmPlusSum = 0;
+      let dmMinusSum = 0;
+      const dxList = [];
+      for (let k = 1; k < vbBars.length; k++) {
+        const cur = vbBars[k];
+        const prev = vbBars[k - 1];
+        const tr = Math.max(cur.h - cur.l, Math.abs(cur.h - prev.c), Math.abs(cur.l - prev.c));
+        const upMove = cur.h - prev.h;
+        const dnMove = prev.l - cur.l;
+        const dmP = (upMove > dnMove && upMove > 0) ? upMove : 0;
+        const dmM = (dnMove > upMove && dnMove > 0) ? dnMove : 0;
+        if (k < 14) {
+          stTrSum += tr;
+          dmPlusSum += dmP;
+          dmMinusSum += dmM;
+        } else {
+          stAtr = k === 14 ? (stTrSum + tr) / 14 : (stAtr * 13 + tr) / 14;
+          dmPlusSum = k === 14 ? (dmPlusSum + dmP) / 14 : (dmPlusSum * 13 + dmP) / 14;
+          dmMinusSum = k === 14 ? (dmMinusSum + dmM) / 14 : (dmMinusSum * 13 + dmM) / 14;
+          const hl2 = (cur.h + cur.l) / 2;
+          const bUp = hl2 + 3 * stAtr;
+          const bDn = hl2 - 3 * stAtr;
+          upBand = (k === 14 || bUp < upBand || prev.c > upBand) ? bUp : upBand;
+          dnBand = (k === 14 || bDn > dnBand || prev.c < dnBand) ? bDn : dnBand;
+          if (cur.c > upBand) stDir = 1;
+          else if (cur.c < dnBand) stDir = -1;
+          const diP = stAtr > 0 ? (100 * dmPlusSum) / stAtr : 0;
+          const diM = stAtr > 0 ? (100 * dmMinusSum) / stAtr : 0;
+          const diSum = diP + diM;
+          dxList.push(diSum > 0 ? (100 * Math.abs(diP - diM)) / diSum : 0);
+        }
+      }
+      const adx14 = dxList.length ? dxList.slice(-14).reduce((a, b) => a + b, 0) / Math.min(14, dxList.length) : 0;
+      const renkoBull = stDir === 1;
+      const agreement = (shaktiBull && renkoBull) ? 'BULLISH' : (!shaktiBull && !renkoBull) ? 'BEARISH' : 'MIXED';
+      const lastVbU = vbUpper[vbBars.length - 1];
+      const lastVbL = vbLower[vbBars.length - 1];
+      const vbGate = (lastVbU != null && lastB.c > lastVbU)
+        ? 'Above Vol Band'
+        : (lastVbL != null && lastB.c < lastVbL)
+          ? 'Below Vol Band (No Longs)'
+          : 'Inside Vol Band';
+      paramBadge = { agreement, adx14: Math.round(adx14), trending: adx14 >= 20, vbGate };
+    }
+
     // Invisible close series: hit-testing + tooltip OHLC (candles drawn by plugin)
     const datasets = [
       {
@@ -5624,6 +5777,25 @@ const RangeEmaUI = {
     this._chart.$rbHoveredLevel = null;
     this._chart.$rbHoveredKey = null;
     this._chart.$rbDecimals = inst.priceDecimals ?? 2;
+    this._chart.$rbInstId = inst.id || '';
+    const elParamBadge = document.getElementById('rbParamshaktiBadge');
+    if (elParamBadge) {
+      if (paramBadge) {
+        const isBull = paramBadge.agreement === 'BULLISH';
+        const isBear = paramBadge.agreement === 'BEARISH';
+        const bg = isBull ? 'rgba(34,197,94,0.16)' : isBear ? 'rgba(239,68,68,0.16)' : 'rgba(245,158,11,0.16)';
+        const bd = isBull ? 'rgba(34,197,94,0.5)' : isBear ? 'rgba(239,68,68,0.5)' : 'rgba(245,158,11,0.5)';
+        const fg = isBull ? '#4ade80' : isBear ? '#f87171' : '#fbbf24';
+        elParamBadge.style.display = 'inline-block';
+        elParamBadge.style.background = bg;
+        elParamBadge.style.border = `1px solid ${bd}`;
+        elParamBadge.style.color = fg;
+        elParamBadge.textContent = `⚡ Paramshakti: ${paramBadge.agreement} · ADX ${paramBadge.adx14} (${paramBadge.trending ? 'TREND' : 'CHOP'}) · ${paramBadge.vbGate}`;
+        elParamBadge.title = 'AI Renko Paramshakti (Shakti ST + AI Renko ST + ADX 14) & EMA 30 Vol Band directional gate';
+      } else {
+        elParamBadge.style.display = 'none';
+      }
+    }
     this._chart.$rbManualY = savedManualY;
     this._chart.$rbNearLevels = rawNearLevels;
     this._chart.$rbRightSpacers = rightSpacers;

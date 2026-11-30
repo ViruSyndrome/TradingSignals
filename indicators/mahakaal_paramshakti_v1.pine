@@ -1,0 +1,160 @@
+//@version=5
+indicator("Mahakaal + AI Renko Paramshakti (Universal)", shorttitle="Mahakaal+Paramshakti", overlay=true, max_boxes_count=250, max_lines_count=400, max_labels_count=200)
+
+// ─── 01. REFERENCE & SESSION (AUTO-ADAPTS TO BINANCE / FX / NSE / BSE) ────────
+grp01 = "01 · Reference & Session"
+refTfMode      = input.string("Auto", "Reference Timeframe Selection", options=["Auto", "5", "15", "30", "60"], group=grp01)
+globalResetH   = input.int(3,  "Global/Crypto Daily Reset Hour (IST)", minval=0, maxval=23, group=grp01)
+globalResetM   = input.int(30, "Global/Crypto Daily Reset Minute (IST)", minval=0, maxval=59, group=grp01)
+ignoreFirstBar = input.bool(true, "Ignore First 03:30 IST Session Candle (Global)", group=grp01)
+
+isIndiaMarket  = syminfo.prefix == "NSE" or syminfo.prefix == "BSE" or syminfo.prefix == "MCX" or syminfo.timezone == "Asia/Kolkata"
+refTf          = refTfMode == "Auto" ? (isIndiaMarket ? "5" : "30") : refTfMode
+
+// ─── 02. RED BAR & SMART FORWARD TARGETS ──────────────────────────────────────
+grp02 = "02 · Red Bar & SMART Targets"
+showRedBar     = input.bool(true,  "Show Locked First Red Bar Box", group=grp02)
+showInsideFib  = input.bool(true,  "Show 44% / 50% / 56% Inside Red Bar", group=grp02)
+smartFwdCount  = input.int(2,      "SMART Forward Targets (each side)", minval=1, maxval=6, group=grp02)
+showTgtBands   = input.bool(true,  "Show 44%-56% Band Around Targets", group=grp02)
+
+// ─── 03. EMA 30 + VOLATILITY BAND + PARAMSHAKTI ───────────────────────────────
+grp03 = "03 · EMA 30, Vol Band & Paramshakti"
+emaLen         = input.int(30,     "EMA Trend Length", minval=5, group=grp03)
+atrLen         = input.int(14,     "ATR Length", minval=2, group=grp03)
+volMult        = input.float(1.5,  "Volatility Band ATR Multiplier", step=0.1, group=grp03)
+stFactor       = input.float(3.0,  "AI Renko ST Factor", step=0.25, group=grp03)
+shaktiLen      = input.int(10,     "Shakti ST Smooth EMA", minval=2, group=grp03)
+adxLen         = input.int(14,     "Market ADX Length", minval=5, group=grp03)
+adxThresh      = input.float(20.0, "ADX Trending Threshold", step=1.0, group=grp03)
+showParamFill  = input.bool(true,  "Show Paramshakti Agreement Fill & Signals", group=grp03)
+
+// ─── 04. TRIKAL IST WINDOWS (GLOBAL 24H MARKETS) ──────────────────────────────
+grp04 = "04 · Trikal IST Windows (Global)"
+enableTrikal   = input.bool(true,  "Show 12:30 & 17:30 IST Windows on Global Markets", group=grp04)
+
+// ─── EMA 30 + VOLATILITY BAND ─────────────────────────────────────────────────
+ema30     = ta.ema(close, emaLen)
+atr14     = ta.atr(atrLen)
+volUpper  = ema30 + atr14 * volMult
+volLower  = ema30 - atr14 * volMult
+emaColor  = ema30 >= ema30[1] ? color.new(#22c55e, 0) : color.new(#ef4444, 0)
+
+plot(ema30, "EMA 30", color=emaColor, linewidth=2)
+pVU = plot(volUpper, "Vol Band +1.5x ATR", color=color.new(#38bdf8, 65), linewidth=1)
+pVL = plot(volLower, "Vol Band -1.5x ATR", color=color.new(#f59e0b, 65), linewidth=1)
+fill(pVU, pVL, color=color.new(#64748b, 92), title="EMA 30 Volatility Band")
+
+// ─── PARAMSHAKTI DUAL-ENGINE AGREEMENT (SHAKTI ST + AI RENKO ST + ADX) ────────
+[stLine, stDir] = ta.supertrend(stFactor, atrLen)
+shaktiLine      = ta.ema(close, shaktiLen)
+shaktiBull      = close >= shaktiLine
+renkoBull       = stDir < 0
+bothBull        = shaktiBull and renkoBull
+bothBear        = (not shaktiBull) and (not renkoBull)
+
+[_, _, adxVal]  = ta.dmi(adxLen, adxLen)
+isTrending      = adxVal >= adxThresh
+
+var int agreeState = 0
+agreeState := bothBull ? 1 : bothBear ? -1 : 0
+psBuy  = agreeState == 1  and agreeState[1] != 1
+psSell = agreeState == -1 and agreeState[1] != -1
+
+pShakti = plot(showParamFill ? shaktiLine : na, "Shakti ST", color=agreeState == 1 ? color.new(#22c55e, 35) : agreeState == -1 ? color.new(#ef4444, 35) : color.new(#94a3b8, 65), linewidth=1)
+pRenko  = plot(showParamFill ? stLine : na, "AI Renko ST", color=renkoBull ? color.new(#16a34a, 20) : color.new(#dc2626, 20), linewidth=2)
+fill(pShakti, pRenko, color=not showParamFill ? na : agreeState == 1 ? color.new(#22c55e, 86) : agreeState == -1 ? color.new(#ef4444, 86) : color.new(#64748b, 95), title="Paramshakti Agreement Fill")
+
+plotshape(showParamFill and psBuy,  title="PS BUY",  text="PS BUY",  style=shape.labelup,   location=location.belowbar, color=color.new(#16a34a, 0), textcolor=color.white, size=size.tiny)
+plotshape(showParamFill and psSell, title="PS SELL", text="PS SELL", style=shape.labeldown, location=location.abovebar, color=color.new(#dc2626, 0), textcolor=color.white, size=size.tiny)
+
+// ─── FIRST RED BAR (REFERENCE TF) + SMART FORWARD TARGETS (2) ─────────────────
+istH = hour(time, "Asia/Kolkata")
+istM = minute(time, "Asia/Kolkata")
+istD = dayofmonth(time, "Asia/Kolkata")
+
+isNewGlobalDay = (istH == globalResetH and istM == globalResetM and (istH[1] != globalResetH or istM[1] != globalResetM))
+isNewIndiaDay  = ta.change(time("D")) != 0
+isNewSess      = isIndiaMarket ? isNewIndiaDay : isNewGlobalDay
+
+[rO, rH, rL, rC, rT] = request.security(syminfo.tickerid, refTf, [open, high, low, close, time], lookahead=barmerge.lookahead_off)
+rIsRed = rC < rO
+
+var float rbHigh = na
+var float rbLow  = na
+var int   rbDay  = na
+var bool  rbLocked = false
+var int   sessCandles = 0
+
+if isNewSess
+    rbHigh := na
+    rbLow  := na
+    rbDay  := istD
+    rbLocked := false
+    sessCandles := 0
+
+if rT != rT[1]
+    sessCandles += 1
+    skipCandle = (not isIndiaMarket) and ignoreFirstBar and sessCandles <= 1
+    if not rbLocked and not skipCandle and rIsRed and rH > rL
+        rbHigh := rH
+        rbLow  := rL
+        rbLocked := true
+        if showRedBar
+            box.new(bar_index - 1, rbHigh, bar_index + 8, rbLow, bgcolor=color.new(#ef4444, 86), border_color=color.new(#ef4444, 20), border_width=2)
+            if showInsideFib
+                m44 = rbLow + (rbHigh - rbLow) * 0.44
+                m50 = rbLow + (rbHigh - rbLow) * 0.50
+                m56 = rbLow + (rbHigh - rbLow) * 0.56
+                line.new(bar_index, m50, bar_index + 20, m50, color=color.new(#eab308, 30), style=line.style_dotted)
+                line.new(bar_index, m44, bar_index + 20, m44, color=color.new(#f97316, 60), style=line.style_dashed)
+                line.new(bar_index, m56, bar_index + 20, m56, color=color.new(#f97316, 60), style=line.style_dashed)
+
+// SMART Forward Targets (only next N above & below current price)
+var line[] tgtLines = array.new_line()
+if barstate.islast and rbLocked and not na(rbHigh) and not na(rbLow)
+    while array.size(tgtLines) > 0
+        line.delete(array.pop(tgtLines))
+    span = rbHigh - rbLow
+    // Next N targets above rbHigh
+    upShown = 0
+    dnShown = 0
+    for k = 1 to 12
+        uLvl = rbHigh + k * span
+        if uLvl > close and upShown < smartFwdCount
+            l = line.new(bar_index - 25, uLvl, bar_index + 15, uLvl, color=color.new(#f97316, 20), width=2)
+            array.push(tgtLines, l)
+            upShown += 1
+        else if uLvl <= close and k <= 4
+            l = line.new(bar_index - 25, uLvl, bar_index + 15, uLvl, color=color.new(#22c55e, 45), width=1)
+            array.push(tgtLines, l)
+        dLvl = rbLow - k * span
+        if dLvl < close and dnShown < smartFwdCount
+            l2 = line.new(bar_index - 25, dLvl, bar_index + 15, dLvl, color=color.new(#f97316, 20), width=2)
+            array.push(tgtLines, l2)
+            dnShown += 1
+        else if dLvl >= close and k <= 4
+            l2 = line.new(bar_index - 25, dLvl, bar_index + 15, dLvl, color=color.new(#ef4444, 45), width=1)
+            array.push(tgtLines, l2)
+
+// ─── TRIKAL 12:30–13:00 IST & 17:30–18:00 IST (GLOBAL 24H) ────────────────────
+isTrikal1230 = enableTrikal and (not isIndiaMarket) and (istH == 12 and istM == 30)
+isTrikal1730 = enableTrikal and (not isIndiaMarket) and (istH == 17 and istM == 30)
+if isTrikal1230 and not isTrikal1230[1]
+    box.new(bar_index, high, bar_index + 6, low, bgcolor=color.new(#38bdf8, 84), border_color=color.new(#38bdf8, 25))
+if isTrikal1730 and not isTrikal1730[1]
+    box.new(bar_index, high, bar_index + 6, low, bgcolor=color.new(#a855f7, 84), border_color=color.new(#a855f7, 25))
+
+// ─── PARAMSHAKTI RESEARCH V1.0 STATUS TABLE ───────────────────────────────────
+var table dash = table.new(position.top_right, 2, 5, bgcolor=color.new(#0f172a, 10), border_color=color.new(#334155, 0), border_width=1)
+if barstate.islast
+    table.cell(dash, 0, 0, "PARAMSHAKTI", text_color=color.white, text_size=size.small)
+    table.cell(dash, 1, 0, refTf + "m REF", text_color=color.new(#94a3b8, 0), text_size=size.small)
+    table.cell(dash, 0, 1, "SHAKTI ST", text_color=color.new(#cbd5e1, 0), text_size=size.tiny)
+    table.cell(dash, 1, 1, shaktiBull ? "BULL" : "BEAR", text_color=shaktiBull ? #22c55e : #ef4444, text_size=size.tiny)
+    table.cell(dash, 0, 2, "AI RENKO ST", text_color=color.new(#cbd5e1, 0), text_size=size.tiny)
+    table.cell(dash, 1, 2, renkoBull ? "BULL" : "BEAR", text_color=renkoBull ? #22c55e : #ef4444, text_size=size.tiny)
+    table.cell(dash, 0, 3, "AGREEMENT", text_color=color.new(#cbd5e1, 0), text_size=size.tiny)
+    table.cell(dash, 1, 3, agreeState == 1 ? "BULLISH" : agreeState == -1 ? "BEARISH" : "MIXED", text_color=agreeState == 1 ? #22c55e : agreeState == -1 ? #ef4444 : #f59e0b, text_size=size.tiny)
+    table.cell(dash, 0, 4, "MARKET ADX", text_color=color.new(#cbd5e1, 0), text_size=size.tiny)
+    table.cell(dash, 1, 4, (isTrending ? "TRENDING " : "CHOP ") + str.tostring(math.round(adxVal, 1)), text_color=isTrending ? #22c55e : #f59e0b, text_size=size.tiny)
