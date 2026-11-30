@@ -565,21 +565,97 @@ async function executeOptionSwingOrder(dhan, {
     }
   }
 
-  const res = await dhan.placeOrder({
+  const sleepMs = (ms) => new Promise((r) => setTimeout(r, ms));
+  const pollOrderFill = async (oid, tries = 3, delayMs = 800) => {
+    if (!oid || typeof dhan.getOrderById !== 'function') return null;
+    for (let k = 0; k < tries; k++) {
+      await sleepMs(delayMs);
+      try {
+        const ord = await dhan.getOrderById(oid);
+        const st = String(ord?.orderStatus || '').toUpperCase();
+        if (st === 'TRADED' || st === 'REJECTED' || st === 'CANCELLED') return ord;
+      } catch (_) {}
+    }
+    try { return await dhan.getOrderById(oid); } catch (_) { return null; }
+  };
+
+  const placeSwing = (orderType = 'MARKET', limitPrice = 0, suffix = '') => dhan.placeOrder({
     transactionType: txType,
     exchangeSegment: seg,
     productType,
-    orderType: 'MARKET',
+    orderType,
     validity: 'DAY',
     securityId: String(securityId),
     quantity: qty,
     disclosedQuantity: 0,
-    price: 0,
+    price: limitPrice,
     triggerPrice: 0,
     afterMarketOrder: false,
-    correlationId: `${tag}_${securityId}_${Date.now()}`.slice(0, 28),
+    correlationId: `${tag}_${securityId}${suffix}_${Date.now()}`.slice(0, 28),
   });
-  return { simulated: false, placed: true, orderId: res?.orderId || null, raw: res, txType, qty, lots };
+
+  const res = await placeSwing('MARKET', 0, '');
+  let finalOrderId = res?.orderId || null;
+
+  // Verify SELL (exit) fills immediately: at 09:15:00 open Dhan can convert MARKET to a PENDING protection LIMIT.
+  if (txType === 'SELL' && finalOrderId && typeof dhan.getOrderById === 'function') {
+    let ord = await pollOrderFill(finalOrderId, 3, 800);
+    let st = String(ord?.orderStatus || '').toUpperCase();
+    if (st === 'PENDING' || st === 'TRANSIT' || st === 'PART_TRADED') {
+      if (typeof dhan.cancelOrder === 'function') {
+        try { await dhan.cancelOrder(finalOrderId); } catch (_) {}
+      }
+      await sleepMs(700);
+      const stillOpen = await hasOpenSecurityPosition(dhan, securityId);
+      if (!stillOpen) {
+        return { simulated: false, placed: true, filled: true, orderId: finalOrderId, raw: res, txType, qty, lots };
+      }
+      // Retry 1: fresh MARKET order after opening tick settles
+      const retryRes = await placeSwing('MARKET', 0, '_R2');
+      finalOrderId = retryRes?.orderId || finalOrderId;
+      ord = await pollOrderFill(finalOrderId, 3, 800);
+      st = String(ord?.orderStatus || '').toUpperCase();
+      if (st === 'PENDING' || st === 'TRANSIT' || st === 'PART_TRADED') {
+        if (typeof dhan.cancelOrder === 'function') {
+          try { await dhan.cancelOrder(finalOrderId); } catch (_) {}
+        }
+        return {
+          simulated: false,
+          placed: false,
+          pendingCancelled: true,
+          reason: `EXIT_${st}_CANCELLED`,
+          orderId: finalOrderId,
+          txType,
+          qty,
+          lots,
+        };
+      }
+    }
+    if (st === 'REJECTED' || st === 'CANCELLED') {
+      return {
+        simulated: false,
+        placed: false,
+        reason: ord?.omsErrorDescription || `EXIT_${st}`,
+        orderId: finalOrderId,
+        txType,
+        qty,
+        lots,
+      };
+    }
+    return {
+      simulated: false,
+      placed: true,
+      filled: st === 'TRADED',
+      fillPrice: Number(ord?.averageTradedPrice || 0) || null,
+      orderId: finalOrderId,
+      raw: res,
+      txType,
+      qty,
+      lots,
+    };
+  }
+
+  return { simulated: false, placed: true, orderId: finalOrderId, raw: res, txType, qty, lots };
 }
 
 module.exports = {
