@@ -781,6 +781,9 @@ const RangeEmaUI = {
       // and project that same Red Bar box + 1x/2x/3x/4x height lines onto whichever chart TF is viewed.
       readout.chartFirstRed = firstRed1h || null;
       readout.chartFirstRedLabel = firstRedLabel || (firstRedTf ? firstRedTf.toUpperCase() : tf.toUpperCase());
+      readout.pivotBars = bars1h || null;
+      readout.pivotCfg = readCfg;
+      readout.pivotBarMs = firstRedBarMs;
       if (readout.refs) {
         readout.refs.firstRed1hHigh = firstRed1h ? firstRed1h.high : null;
         readout.refs.firstRed1hLow = firstRed1h ? firstRed1h.low : null;
@@ -2196,10 +2199,9 @@ const RangeEmaUI = {
           <span class="lg ema30">EMA ${c.emaSlow || 30} (Green/Red)</span>
           <span class="lg" style="color:#94a3b8;"><i style="display:inline-block;width:10px;height:6px;background:rgba(148,163,184,0.22);border:1px dashed rgba(148,163,184,0.55);vertical-align:middle;margin-right:4px;"></i>Vol Band ±1.5×ATR</span>
           <span id="rbParamshaktiBadge" class="lg" style="display:none;padding:1px 7px;border-radius:999px;font-weight:700;font-size:10.5px;"></span>
-          <span class="lg band">${this._isFibStyle(r) ? `Mid-zone 44–56 · Fib 0/1${r.instrument?.markLabel ? ` · ${r.instrument.markLabel}` : ''}` : 'Day ranges'}</span>
-          <span class="lg stop" title="First closed 1H Red candle High/Low after NSE open (09:15 bar skipped)">${o.firstRedLabel || '1H'} session box H/L</span>
+          <span class="lg stop" title="Strategy First-Red candle High/Low">${o.chartFirstRedLabel || o.firstRedLabel || '1H'} Red Bar H/L</span>
           <span class="lg sess-london rb-lg-desk" title="Vertical dashed lines mark Asia, London, and NY session opens">Session opens</span>
-          <span class="lg rb-lg-desk" style="border-left:3px solid #22c55e; color:#94a3b8; padding-left:4px;" title="Previous sessions' daily Mark Fib boxes — click or hover on chart to inspect target zones">Prev Fib Box</span>
+          <span class="lg rb-lg-desk" style="border-left:3px solid #ef4444; color:#94a3b8; padding-left:4px;" title="Previous sessions' First Red Bars — hover on chart to inspect prior Red Bar H/50%/L">Prev Red Bar (hover)</span>
           <span id="rbCandleInfo" style="margin-left:auto; font-weight:600; font-size:11.5px; color:#cbd5e1;"></span>
         </div>
         <p class="rb-zoom-hint">Drag chart to pan · Drag Y (price) or X (time) axis to scale · Double-click axis to reset · Wheel zooms time · Click &ldquo;History · ⏭ Live&rdquo; if scrolled back</p>
@@ -3332,10 +3334,10 @@ const RangeEmaUI = {
         const hoveredLevel = chart.$rbHoveredLevel;
 
         ctx.save();
-        // 1. Ghost corridor fill (reveals smoothly at 7% opacity when hovered)
+        // 1. Ghost corridor fill (reveals smoothly at 8% Red Bar tint when hovered)
         const top = Math.min(yHi, yLo);
         const h = Math.max(2, Math.abs(yLo - yHi));
-        ctx.fillStyle = 'rgba(56, 189, 248, 0.08)';
+        ctx.fillStyle = 'rgba(239, 68, 68, 0.08)';
         ctx.fillRect(xStart, top, xEnd - xStart, h);
 
         // 2. High line (Green)
@@ -4571,33 +4573,42 @@ const RangeEmaUI = {
         trendDir = isBull ? 'UP' : 'DOWN';
       }
 
-      // Collect all completed prior days
-      for (let i = 0; i < sortedBandDays.length - 1; i++) {
-        const dayKey = sortedBandDays[i];
-        const b = byDay.get(dayKey);
-        if (!b) continue;
-        const pHi = Number(b.f1 ?? b.high);
-        const pLo = Number(b.f0 ?? b.low);
-        const pMid = b.f50 != null ? Number(b.f50) : (b.mid != null ? Number(b.mid) : ((pHi + pLo) / 2));
-        if (!Number.isFinite(pHi) || !Number.isFinite(pLo)) continue;
-        const markT = b.t0 ?? b.openT;
+      // Collect all completed prior days' First Red Bars (replacing old Daily Mark Fibs)
+      const pBars = o.pivotBars || bars;
+      const pCfg = o.pivotCfg || { dayMode: inst.dayMode || 'ist', markWindow: inst.markWindow };
+      const pBarMs = o.pivotBarMs || (this._tfToMs(inst.firstRedTf || tf) || 30 * 60000);
+      const dayMode = pCfg.dayMode || inst.dayMode || 'ist';
+      const pivotDayKeys = [...new Set(pBars.map((pb) => RedBarTrend.dayKey(pb.t, dayMode)))].sort();
+      const todayKey = pivotDayKeys[pivotDayKeys.length - 1];
+      for (let i = 0; i < pivotDayKeys.length - 1; i++) {
+        const dayKey = pivotDayKeys[i];
+        if (dayKey === todayKey) continue;
+        const fr = RedBarTrend.firstRedBarOfSession(pBars, dayKey, {
+          ...pCfg,
+          asOfTs: Date.now(),
+          barMs: pBarMs,
+        });
+        if (!fr || !Number.isFinite(fr.high) || !Number.isFinite(fr.low)) continue;
+        const pHi = Number(fr.high);
+        const pLo = Number(fr.low);
+        const pMid = fr.mid != null ? Number(fr.mid) : ((pHi + pLo) / 2);
+        const markT = fr.t;
         const dayParts = String(dayKey).split('-');
         const dayLabel = markT != null
-          ? `${new Date(markT).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })} ${new Date(markT).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', hour12: false })}`
+          ? `${new Date(markT).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })} ${new Date(markT).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', hour12: false })} Red`
           : (dayParts.length === 3
-            ? `${parseInt(dayParts[2], 10)} ${['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][parseInt(dayParts[1], 10) - 1] || ''}`
-            : dayKey);
-        const mappedPrior = dayBands.find((db) => db.day === dayKey) || b;
+            ? `${parseInt(dayParts[2], 10)} ${['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][parseInt(dayParts[1], 10) - 1] || ''} Red`
+            : `${dayKey} Red`);
         priorCandidates.push({
           dayKey,
           dayLabel,
           startT: markT,
-          band: mappedPrior,
+          band: { t0: markT, openT: markT },
           high: pHi,
           low: pLo,
           mid: pMid,
-          f44: b.f44,
-          f56: b.f56,
+          f44: +(pLo + (pHi - pLo) * 0.44).toFixed(4),
+          f56: +(pLo + (pHi - pLo) * 0.56).toFixed(4),
           recencyIndex: i, // higher = more recent
           trendDir: (pHi >= priceNow ? 'UP' : 'DOWN'),
         });
@@ -5115,7 +5126,6 @@ const RangeEmaUI = {
       type: 'line',
       data: { labels, datasets },
       plugins: [
-        this._bandZonesPlugin(),
         this._priorFibPlugin(),
         this._firstRed1hPlugin(),
         this._advancedFibPlugin(),

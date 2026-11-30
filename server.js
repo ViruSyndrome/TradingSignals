@@ -486,7 +486,11 @@ app.post('/api/alerts/redbar', async (req, res) => {
 const port = process.env.PORT || 3000;
 app.listen(port, '0.0.0.0', () => {
   console.log(`Health + alert relay listening on port ${port}`);
-  startWorker();
+  if (String(process.env.REDBAR_BOT_ENABLED || 'false').toLowerCase() === 'true') {
+    startWorker();
+  } else {
+    console.log('[Worker] Legacy RedBarBot 30s scanner disabled (REDBAR_BOT_ENABLED!=true).');
+  }
   const publicUrl = (process.env.RENDER_EXTERNAL_URL || process.env.KEEP_ALIVE_URL || '').replace(/\/$/, '');
   if (publicUrl) {
     const everyMs = Number(process.env.KEEP_ALIVE_MS) || 4 * 60 * 1000;
