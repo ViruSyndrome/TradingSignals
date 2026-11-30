@@ -17,6 +17,8 @@ const MARGIN_FRAC = Math.max(0.2, Math.min(0.95, Number(process.env.HA_BTC_MARGI
 const POLL_MS = Math.max(15000, Number(process.env.HA_BTC_POLL_MS || 60000));
 const FAPI_BASE = env('BINANCE_FAPI_BASE', 'https://fapi.binance.com').replace(/\/$/, '');
 const FEE_RT_PCT = 0.001; // 0.10% conservative round-trip taker fee + slippage budget
+const PARAMSHAKTI_FILTER = String(process.env.HA_BTC_PARAMSHAKTI || 'true').toLowerCase() === 'true';
+const ADX_MIN = Math.max(0, Number(process.env.HA_BTC_ADX_MIN || 20));
 
 function parseEntryWindowsUtc(spec) {
   const s = String(spec || '').trim().toLowerCase();
@@ -223,6 +225,8 @@ async function scanOnce(trader, botState) {
       exitMode: 'chandelier',
       chandMult: CHAND_MULT,
       entryGate: 'all',
+      paramshaktiFilter: PARAMSHAKTI_FILTER,
+      adxMin: ADX_MIN,
       ind,
     });
 

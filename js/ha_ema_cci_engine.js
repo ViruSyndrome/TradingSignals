@@ -71,15 +71,20 @@ function allowNewEntry(sym, ts, entryWindowsUtc) {
   return mins >= 9 * 60 && mins <= 23 * 60 + 15;
 }
 
+const { calcADX } = require('./ai_renko_supertrend.js');
+
 function prepareIndicators(bars) {
   const ha = toHA(bars);
   const hc = ha.map((b) => b.c);
+  const closes = bars.map((b) => b.c);
   return {
     ha,
     hc,
     e20: computeEMA(hc, 20),
     e50: computeEMA(hc, 50),
     e200: computeEMA(hc, 200),
+    ema10: computeEMA(closes, 10),
+    adx14: calcADX(bars.map((b) => ({ high: b.h, low: b.l, close: b.c })), 14),
     cci: computeCCI(bars, 200),
     atr: computeATR(bars, 14),
   };
@@ -213,6 +218,17 @@ function stepHaEmaCciBar(bars, idx, state, opts = {}) {
       badOpen = clk.day !== prevDay || (sym === 'NIFTY' && clk.mins === 9 * 60 + 15);
     }
     if (badOpen || jump >= 25 || thrust < 0 || thrust >= 15) {
+      enterLong = false;
+      enterShort = false;
+    }
+  }
+
+  if ((enterLong || enterShort) && opts.paramshaktiFilter) {
+    const adxMin = Number.isFinite(Number(opts.adxMin)) ? Number(opts.adxMin) : 20;
+    const adxOk = (ind.adx14?.[idx] || 0) >= adxMin;
+    const e10 = ind.ema10?.[idx];
+    const e10Ok = e10 != null && (enterLong ? b.c > e10 : b.c < e10);
+    if (!adxOk || !e10Ok) {
       enterLong = false;
       enterShort = false;
     }
