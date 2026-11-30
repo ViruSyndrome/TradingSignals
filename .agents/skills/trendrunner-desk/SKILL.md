@@ -9,11 +9,12 @@ description: >-
 
 # TrendRunner Trading Workspace — Authoritative Reference
 
-## 1. Live 4-Market Architecture
-TrendRunner tracks **exactly 4 live-traded markets** (`js/config.js`, `index.html`):
+## 1. Live 5-Market Architecture
+TrendRunner tracks **5 markets** (`js/config.js`, `index.html`):
 - **Crypto (Binance USD-M Futures, 24/7, One-Way Mode):** `BTC` (`BTCUSDT`), `ETH` (`ETHUSDT`)
+- **Bullion (Binance USD-M Futures, Chart/Mahakaal Desk):** `XAU` (`XAUUSD` · `XAUUSDT`, `firstRedTf: '30m'`, `EMA 30` + `±1.5× ATR(14)` Vol Band)
 - **India (Dhan Official API, Mon–Fri `09:15–15:30 IST`):** `NIFTY` (`^NSEI`, `IDX_I/13`, `NSE_FNO`, lot `65`), `SENSEX` (`^BSESN`, `IDX_I/51`, `BSE_FNO`, lot `20`)
-- **Retired / Removed (do NOT re-add):** `BANKNIFTY`, `CRUDEOIL`, `NG`, `XAU`, `ha-cci-dhan-paper`, `nov6-nifty-track1`.
+- **Retired / Removed (do NOT re-add):** `BANKNIFTY`, `CRUDEOIL`, `NG`, `ha-cci-dhan-paper`, `nov6-nifty-track1`.
 
 ---
 

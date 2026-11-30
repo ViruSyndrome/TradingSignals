@@ -170,6 +170,26 @@ const CONFIG = {
           { id: 'ny', label: 'US', timeZone: 'America/New_York', open: [9, 30], close: [16, 0], color: '#cbd5e1' },
         ],
       },
+      {
+        id: 'XAU',
+        label: 'XAUUSD',
+        symbol: 'XAUUSDT',
+        feed: 'binanceFutures',
+        dayMode: 'ny',
+        bandStyle: 'sessionFib',
+        markWindow: { timeZone: 'America/New_York', startHour: 16, startMinute: 0, endHour: 17, endMinute: 0 },
+        timeframes: ['5m', '15m', '30m', '1h', '4h'],
+        ohlcLimit: { '5m': 1000, '15m': 1000, '30m': 1000, '1h': 720, '4h': 400 },
+        tradeHint: 'Binance USDⓈ-M · XAUUSDT · Mahakaal Strat: EMA 30 + ±1.5× ATR Vol Band + 30m First Red Bar · Mark Fib 16:00–17:00 ET',
+        showSessionMarkers: true,
+        firstRedTf: '30m',
+        botMeta: null,
+        sessions: [
+          { id: 'asia', label: 'Asia', timeZone: 'Asia/Tokyo', open: [9, 0], close: [15, 0], color: '#818cf8' },
+          { id: 'london', label: 'London', timeZone: 'Europe/London', open: [8, 0], close: [16, 30], color: '#f472b6' },
+          { id: 'ny', label: 'COMEX/NY', timeZone: 'America/New_York', open: [8, 30], close: [16, 0], color: '#cbd5e1' },
+        ],
+      },
       // ─── 100% Native Dr. Dev Indian Indices (09:15–15:30 IST) ─────────
       {
         id: 'NIFTY',

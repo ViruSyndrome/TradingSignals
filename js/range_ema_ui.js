@@ -2055,7 +2055,7 @@ const RangeEmaUI = {
     const instUpper = String(r.instrument?.id || '').toUpperCase();
     const isNiftyInst = ['NIFTY', 'BANKNIFTY', 'SENSEX'].includes(instUpper);
     const isSensexInst = instUpper === 'SENSEX';
-    const isXauInst = false;
+    const isXauInst = instUpper === 'XAU';
     const isMcxInst = ['NG', 'CRUDEOIL'].includes(instUpper);
     const isNgInst = isMcxInst;
     const isBinanceWeekendNg = false;
@@ -2155,8 +2155,8 @@ const RangeEmaUI = {
           </div>
           <div class="rb-beacon-right">
             ${!isNiftyInst && (!isNgInst || isBinanceWeekendNg) ? (
-              `<span class="rb-prime-pill next" title="${isXauInst ? 'XAU: COMEX close Fib = magnets only. 30m First Red DNA + Asia 05:30 Trikal / POB.' : isBinanceWeekendNg ? 'NG (Weekend Binance NATGASUSDT): NYMEX close Fib = magnets only. 30m First Red DNA + Asia 05:30 Trikal / POB.' : `${instUpper}: US Close (02:30–03:30 IST) Mark Fib = magnets only. Asia/London/NY sessions + live bot rules.`}">
-                <strong>${isXauInst ? 'XAU:' : isBinanceWeekendNg ? 'NG (Binance):' : `${instUpper}:`}</strong> Mark Fib · ${(isXauInst || isBinanceWeekendNg) ? '30m ' : ''}Sessions · Bot Live
+              `<span class="rb-prime-pill next" title="${isXauInst ? 'XAUUSD: Mahakaal Strat — EMA 30 + ±1.5× ATR Volatility Band + 30m First Red Bar + Daily Mark Fib.' : isBinanceWeekendNg ? 'NG (Weekend Binance NATGASUSDT): NYMEX close Fib = magnets only. 30m First Red DNA + Asia 05:30 Trikal / POB.' : `${instUpper}: US Close (02:30–03:30 IST) Mark Fib = magnets only. Asia/London/NY sessions + live bot rules.`}">
+                <strong>${isXauInst ? 'XAUUSD:' : isBinanceWeekendNg ? 'NG (Binance):' : `${instUpper}:`}</strong> ${isXauInst ? 'Mahakaal · EMA 30 + Vol · 30m Red Bar' : `Mark Fib · ${isBinanceWeekendNg ? '30m ' : ''}Sessions · Bot Live`}
               </span>`
             ) : prime.active ? `
               <span class="rb-prime-pill active" title="${prime.active.rule}">
@@ -4048,7 +4048,7 @@ const RangeEmaUI = {
     const isNifty = ['NIFTY', 'BANKNIFTY', 'SENSEX'].includes(instUpper);
     const isSensex = instUpper === 'SENSEX';
     const exchTag = isSensex ? 'BSE' : 'NSE';
-    const isXau = false;
+    const isXau = instUpper === 'XAU';
     const isNg = ['NG', 'CRUDEOIL'].includes(instUpper);
     const isCrude = instUpper === 'CRUDEOIL';
     const comexOpenMins = this._getSessionOpenMins(nowMs, 'America/New_York', 8, 30);
@@ -5607,7 +5607,7 @@ const RangeEmaUI = {
         || pob.status === 'await_retest' || pob.status === 'x_candle_wait'
         || pob.status === 'watching' || pob.status === 'stale'));
       const label = String(pob?.xCandle?.sessionLabel || '');
-      const isBtcOrXauDesk = String(inst.id || '').toUpperCase() === 'BTC';
+      const isBtcOrXauDesk = ['BTC', 'XAU'].includes(String(inst.id || '').toUpperCase());
       const sessionOk = !isBtcOrXauDesk || /asia/i.test(label);
       this._chart.$rbPobReject = (pobLive && sessionOk) ? pob : null;
     }
