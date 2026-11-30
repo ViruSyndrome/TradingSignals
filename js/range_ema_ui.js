@@ -4857,8 +4857,8 @@ const RangeEmaUI = {
       {
         label: 'EMA 30 Vol Band +1.5×ATR',
         data: vbUpperSlice,
-        borderColor: 'rgba(255, 255, 255, 0.78)',
-        borderWidth: 1.6,
+        borderColor: 'rgba(255, 255, 255, 0.65)',
+        borderWidth: 1,
         pointRadius: 0,
         fill: false,
         tension: 0.1,
@@ -4867,9 +4867,9 @@ const RangeEmaUI = {
       {
         label: 'EMA 30 Vol Band -1.5×ATR',
         data: vbLowerSlice,
-        borderColor: 'rgba(255, 255, 255, 0.78)',
-        backgroundColor: 'rgba(255, 255, 255, 0.09)',
-        borderWidth: 1.6,
+        borderColor: 'rgba(255, 255, 255, 0.65)',
+        backgroundColor: 'rgba(255, 255, 255, 0.07)',
+        borderWidth: 1,
         pointRadius: 0,
         fill: '-1',
         tension: 0.1,

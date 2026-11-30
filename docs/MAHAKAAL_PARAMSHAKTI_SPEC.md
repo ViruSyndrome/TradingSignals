@@ -79,3 +79,25 @@ Use the universal Pine Script v5 indicator at [indicators/mahakaal_paramshakti_v
 2. **On TradingView (Binance `BTCUSDT.P`, `ETHUSDT.P`, `XAUUSDT.P` + Dhan/NSE/BSE):** Open **Pine Editor** → paste `indicators/mahakaal_paramshakti_v1.pine` → **Add to chart**.
    - **Auto-adaptation across all instruments:** When `Reference TF = Auto`, the script automatically selects **`5m`** for Indian exchanges (`NSE`, `BSE`, `MCX`) with `09:15 IST` open, and **`30m`** for 24h markets (`BINANCE`, `BYBIT`, `OANDA`, `FX`, `CRYPTO`) with `03:30 IST` reset + Trikal `12:30` / `17:30 IST` windows.
    - To apply to **every chart in a multi-chart layout**, click the **Indicators** menu → **Apply to all charts in layout** (or save as your default template).
+
+---
+
+## 4. TrendRunner Live Implementation & Backtest Findings (`2026-11-30`)
+
+### A. Chart Overlays ([js/range_ema_ui.js](file:///c:/Users/Vinod/Desktop/Trading/js/range_ema_ui.js))
+- **Daily & Prior Day Fibs Removed:** Replaced with **Today's First Red Bar** + **Hover Previous Day Red Bars** (`_priorFibPlugin`).
+- **White Volatility Band (`EMA 30 ± 1.5× ATR(14)`):** Solid thin white lines (`1px`, `rgba(255,255,255,0.65)`) + subtle fill (`rgba(255,255,255,0.07)`) around Green/Red `EMA 30`.
+- **SMART Forward Targets (2):** Resting chart shows the next 2 pending targets (`Orange` + `44%–56%` bands) + latest reached (`Green`/`Red`); hovering reveals all stepped `±1×..±12×` shelves.
+- **Trikal (`12:30–13:00 IST` Blue & `17:30–18:00 IST` Purple):** Active on 24h global tabs (`BTC`, `ETH`, `XAUUSD`).
+- **Legacy 30s `[RedBarBot]` scanner disabled** in [server.js](file:///c:/Users/Vinod/Desktop/Trading/server.js) (`REDBAR_BOT_ENABLED!=true`) to stop noisy `fib_bounce` notifications.
+
+### B. Manual Execution Rulebook (`EMA 30 + Vol Band + 1×/2× Red Bar`)
+1. **Enter:** Fresh `EMA 30` cross + slope flip (`GRN ↔ RED`) when price is close to `EMA 30` (`|dist| ≤ 0.6× ATR`).
+2. **Do Not Chase:** Skip entries already stretched near or outside `±1.5× ATR` Volatility Band (`|dist| ≥ 1.3–1.5× ATR`).
+3. **TP / Tighten:** `1× / 2×` Red Bar height targets or when price stretches outside the outer Volatility Band (`|dist| ≥ 1.6–2.0× ATR`).
+4. **Exit / Flip:** Candle cuts back across `EMA 30` (`GRN ↔ RED`) or snaps back inside the outer Volatility Band.
+
+### C. Bot Backtest Summary (`1–3 yr` Historical Datasets)
+- **Live Bot Upgrade Deployed:** `ha-cci-btc-trader` (`BTCUSDT 1h`) upgraded with **Paramshakti (`EMA 10` + `ADX(14) >= 20`)** — 730d net return improved `+21.0% → +29.7%` (`PF 1.69 → 2.57`, WR `43.6% → 51.9%`).
+- **Standalone `EMA 30 + Vol Band` / `Red Bar 1×/2×` Bot:** Not deployed as an automated bot (`PF < 1.0` across `BTC`, `XAU`, `NIFTY`, `SENSEX` due to mechanical whipsaws); kept as the visual manual trading framework alongside our profitable `AI Renko` (`PF 2.38` NIFTY / `1.82` SENSEX / `3.22` ETH) and `HA+EMA+CCI+Paramshakti` bots.
+- **Dhan Exit Safety Fix:** `executeOptionSwingOrder` in [js/futures_bot_runtime.js](file:///c:/Users/Vinod/Desktop/Trading/js/futures_bot_runtime.js) now polls `getOrderById` on `SELL` exits and automatically cancels + retries `MARKET` if Dhan leaves an opening-gap exit `PENDING`.
