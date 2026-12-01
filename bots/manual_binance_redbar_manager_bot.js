@@ -176,7 +176,11 @@ async function getSymbolContext(symbol) {
     const bars5 = completedBars(await fetchFapiKlines(symbol, '5m', 60), 5 * 60000);
     const last30 = bars30[bars30.length - 1];
     const nyDay = last30 ? RedBarTrend.dayKey(last30.t, 'ny') : RedBarTrend.dayKey(now, 'ny');
-    const fr = RedBarTrend.firstRedBarOfSession(bars30, nyDay, { ...RED_CFG, asOfTs: now });
+    let fr = RedBarTrend.firstRedBarOfSession(bars30, nyDay, { ...RED_CFG, asOfTs: now });
+    if (!fr) {
+      const prevNyDay = RedBarTrend.dayKey((last30 ? last30.t : now) - 86400000, 'ny');
+      fr = RedBarTrend.firstRedBarOfSession(bars30, prevNyDay, { ...RED_CFG, asOfTs: now });
+    }
     const last5T = bars5[bars5.length - 1]?.t || now;
     klineCache[symbol] = { fr, lastClosed5m: bars5[bars5.length - 1] || null, nextRefreshAt: last5T + 5 * 60000 + 2000 };
   }
@@ -333,7 +337,9 @@ async function main() {
       if (ctx?.fr) {
         bootLines.push(`${sym} ($${px}): 30m Red $${ctx.fr.low}–$${ctx.fr.high} | +1× $${targetLevel(ctx.fr, 'LONG', 1)} / -1× $${targetLevel(ctx.fr, 'SHORT', 1)}`);
       }
-    } catch (_) {}
+    } catch (e) {
+      console.error(`[${BOT_NAME}] Boot level err (${sym}):`, e.message);
+    }
   }
   console.log(`[${BOT_NAME}] Online | SYMBOLS=${SYMBOLS.join(',')} | Poll=${POLL_MS}ms`);
   await notify(
