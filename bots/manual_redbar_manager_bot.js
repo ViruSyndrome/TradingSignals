@@ -234,7 +234,7 @@ async function pollOnce(dhan, state) {
   for (const k of Object.keys(state.managed)) {
     if (!activeKeys.has(k)) {
       const prev = state.managed[k];
-      await notify(`ℹ️ [${BOT_NAME}] ${prev.tradingSymbol} closed manually on Dhan — manager cleared.`);
+      await notify(`ℹ️ ${prev.tradingSymbol} closed manually on Dhan — manager cleared.`);
       delete state.managed[k];
     }
   }
@@ -288,10 +288,11 @@ async function pollOnce(dhan, state) {
       const t2 = targetLevel(ctx.fr, p.side, 2);
       const slTxt = useMidEntryGuard ? `5m close ${p.side === 'LONG' ? '<' : '>'} ${p.side === 'LONG' ? ctx.fr.low : ctx.fr.high}` : `5m close ${p.side === 'LONG' ? '<' : '>'} ${m.fallbackSlSpot}`;
       await notify(
-        `🤝 [${BOT_NAME}] Adopted Manual ${p.tradingSymbol} (${p.lots} lot${p.lots > 1 ? 's' : ''}, ${p.productType})\n` +
+        `🤝 Adopted Manual ${p.tradingSymbol} (${p.lots} lot${p.lots > 1 ? 's' : ''}, ${p.productType})\n` +
         `Entry Opt: ₹${p.entryOpt.toFixed(1)} | ${p.sym} Spot: ${ctx.spot.toFixed(1)}\n` +
         `5m Red Bar: ${ctx.fr.low.toFixed(1)}–${ctx.fr.high.toFixed(1)} (H=${H.toFixed(1)})\n` +
-        `Targets: +1× ${t1} (BE) · +2× ${t2} (${p.lots >= 2 ? 'Partial+Trail' : 'Lock +1×'}) | Option B SL: ${slTxt}`
+        `Next: +1× ${t1} (BE) · +2× ${t2} (${p.lots >= 2 ? 'Partial+Trail' : 'Lock +1×'})\n` +
+        `Option B SL: ${slTxt}`
       );
     } else {
       m.qty = p.qty;
@@ -310,9 +311,30 @@ async function pollOnce(dhan, state) {
     });
 
     if (m.maxStep > prevStep && actions.length === 0) {
+      const nextK = m.maxStep + 1;
+      const nextLvl = targetLevel(ctx.fr, p.side, nextK);
+      const dist = Math.abs(nextLvl - ctx.spot).toFixed(1);
       await notify(
-        `🎯 [${BOT_NAME}] ${p.tradingSymbol} hit +${m.maxStep}× (${targetLevel(ctx.fr, p.side, m.maxStep)})!\n` +
-        `BE Armed: ${m.beArmed ? `₹${m.entryOpt.toFixed(1)}` : 'No'} | Spot Trail Floor: ${m.spotFloor || 'None'}`
+        `🎯 ${p.tradingSymbol} hit +${m.maxStep}× (${targetLevel(ctx.fr, p.side, m.maxStep)})!\n` +
+        `Next: +${nextK}× @ ${nextLvl} (${dist}p away) | Opt LTP: ${optLtp > 0 ? `₹${optLtp.toFixed(1)}` : 'N/A'}\n` +
+        `BE Lock: ${m.beArmed ? `₹${m.entryOpt.toFixed(1)} ✅` : 'Pending +1×'} | Spot Trail: ${m.spotFloor || 'None'}`
+      );
+    } else if (actions.length === 0 && ctx.lastClosed5m && ctx.lastClosed5m.t > (m.lastStatusBarTs || 0)) {
+      m.lastStatusBarTs = ctx.lastClosed5m.t;
+      const nextK = m.maxStep + 1;
+      const nextLvl = targetLevel(ctx.fr, p.side, nextK);
+      const dist = Math.abs(nextLvl - ctx.spot).toFixed(1);
+      const estRs = (optLtp > 0 && m.entryOpt > 0) ? Math.round((optLtp - m.entryOpt) * p.qty) : null;
+      const pnlTxt = estRs != null ? `${estRs >= 0 ? '+' : ''}₹${estRs}` : 'N/A';
+      const slLine = m.spotFloor != null
+        ? `Spot Trail ${m.spotFloor}`
+        : m.beArmed
+          ? `Opt BE ₹${m.entryOpt.toFixed(1)}`
+          : `5m close ${p.side === 'LONG' ? '<' : '>'} ${m.useMidEntryGuard ? (p.side === 'LONG' ? ctx.fr.low : ctx.fr.high) : m.fallbackSlSpot}`;
+      await notify(
+        `📊 ${p.tradingSymbol} (${p.lots} lot${p.lots > 1 ? 's' : ''}) | Opt: ₹${m.entryOpt.toFixed(1)} → ${optLtp > 0 ? `₹${optLtp.toFixed(1)}` : 'N/A'} (${pnlTxt})\n` +
+        `${p.sym} Spot: ${ctx.spot.toFixed(1)} | Step: ${m.maxStep}× → Next +${nextK}× @ ${nextLvl} (${dist}p away)\n` +
+        `Active Guard: ${slLine}`
       );
     }
 
@@ -329,7 +351,7 @@ async function pollOnce(dhan, state) {
       });
       if (ord.placed) {
         await notify(
-          `${act.type === 'FULL_EXIT' ? '🏁' : '💰'} [${BOT_NAME}] ${act.type} ${p.tradingSymbol} (${act.lots} lot${act.lots > 1 ? 's' : ''})\n` +
+          `${act.type === 'FULL_EXIT' ? '🏁' : '💰'} ${act.type} ${p.tradingSymbol} (${act.lots} lot${act.lots > 1 ? 's' : ''})\n` +
           `Reason: ${act.reason} | ${p.sym} Spot: ${ctx.spot.toFixed(1)} | Opt Fill: ${ord.fillPrice ? `₹${ord.fillPrice}` : 'MARKET'} | Order: ${ord.orderId}`
         );
         if (act.type === 'FULL_EXIT') {
@@ -345,7 +367,7 @@ async function pollOnce(dhan, state) {
           m.lots = Math.max(1, m.lots - act.lots);
         }
       } else {
-        await notify(`⚠️ [${BOT_NAME}] SELL Failed for ${p.tradingSymbol} (${act.reason}): ${ord.reason || 'UNKNOWN'}`);
+        await notify(`⚠️ SELL Failed for ${p.tradingSymbol} (${act.reason}): ${ord.reason || 'UNKNOWN'}`);
       }
     }
   }
@@ -365,8 +387,23 @@ async function main() {
     process.exit(1);
   }
   const dhan = createDhanClient();
+  const clk0 = getIstClock();
+  const bootLines = [];
+  for (const sym of ['NIFTY', 'SENSEX']) {
+    try {
+      const b5 = completedBars(await fetchSymbolBars(dhan, sym, '5m', 5), 5 * 60000);
+      const fr = RedBarTrend.firstRedBarOfSession(b5, clk0.day, { dayMode: 'ist', barMs: 5 * 60000 });
+      const spot = (await getSpotLtp(dhan, sym)) || b5[b5.length - 1]?.c || 0;
+      if (fr) {
+        bootLines.push(`${sym} (${spot.toFixed(1)}): 5m Red ${fr.low.toFixed(1)}–${fr.high.toFixed(1)} | +1× ${targetLevel(fr, 'LONG', 1)} / -1× ${targetLevel(fr, 'SHORT', 1)}`);
+      }
+    } catch (_) {}
+  }
   console.log(`[${BOT_NAME}] Online | AUTO_TRADE=${AUTO_TRADE} | Poll=${POLL_MS}ms | Option B + Lot-Aware 1x/2x/3x`);
-  await notify(`🤖 [${BOT_NAME}] Online — Watching Dhan manual NIFTY/SENSEX options (Option B SL + Lot-Aware 1×/2×/3× exits).`);
+  await notify(
+    `🤖 Online — Watching Dhan manual NIFTY/SENSEX options (Option B SL + Lot-Aware 1×/2×/3× exits)` +
+    (bootLines.length ? `\n${bootLines.join('\n')}` : '')
+  );
 
   const tick = async () => {
     try {
