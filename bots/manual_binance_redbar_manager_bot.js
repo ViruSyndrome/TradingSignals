@@ -185,15 +185,10 @@ async function getSymbolContext(symbol) {
 
 async function pollOnce(trader, state) {
   state.lastPollIso = new Date().toISOString();
-  const allPos = await trader.getPositionRisk();
-  const posBySym = {};
-  for (const r of (allPos || [])) {
-    const sym = String(r.symbol || '').toUpperCase();
-    if (SYMBOLS.includes(sym)) posBySym[sym] = r;
-  }
 
   for (const sym of SYMBOLS) {
-    const row = posBySym[sym];
+    const rows = await trader.getPositionRisk(sym);
+    const row = (rows || []).find((r) => Math.abs(parseFloat(r.positionAmt || 0)) > 0) || rows?.[0];
     const rawAmt = parseFloat(row?.positionAmt || 0);
     const botSlice = getBotOwnedBinanceSlice(sym);
     const posSide = rawAmt > 0 ? 'LONG' : rawAmt < 0 ? 'SHORT' : null;
