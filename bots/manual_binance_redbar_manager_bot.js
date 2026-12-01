@@ -99,6 +99,15 @@ function targetLevel(fr, side, k) {
   return +(side === 'LONG' ? fr.high + k * H : fr.low - k * H).toFixed(4);
 }
 
+function optionBSlLevel(m, fr) {
+  if ((m.startStep || 0) >= 1) {
+    return targetLevel(fr, m.side, m.startStep - 1);
+  }
+  return m.useMidEntryGuard
+    ? (m.side === 'LONG' ? fr.low : fr.high)
+    : m.fallbackSl;
+}
+
 function evaluateBinanceRedBarStep(m, { price, fr, lastClosed5m, minQty = 0.001, stepSize = 0.001 }) {
   const actions = [];
   let changed = false;
@@ -155,9 +164,8 @@ function evaluateBinanceRedBarStep(m, { price, fr, lastClosed5m, minQty = 0.001,
 
   if (!m.beArmed && lastClosed5m && lastClosed5m.t > (m.lastSlBarTs || 0)) {
     m.lastSlBarTs = lastClosed5m.t;
-    const edgeInvalid = m.useMidEntryGuard
-      ? (side === 'LONG' ? lastClosed5m.c < fr.low : lastClosed5m.c > fr.high)
-      : (side === 'LONG' ? lastClosed5m.c < m.fallbackSl : lastClosed5m.c > m.fallbackSl);
+    const slLvl = optionBSlLevel(m, fr);
+    const edgeInvalid = side === 'LONG' ? lastClosed5m.c < slLvl : lastClosed5m.c > slLvl;
     if (edgeInvalid) {
       actions.push({ type: 'FULL_EXIT', qty: m.qty, reason: 'OPTION_B_5M_REDBAR_SL' });
       return { actions, changed };
@@ -247,7 +255,7 @@ async function pollOnce(trader, state) {
       state.managed[sym] = m;
       const t1 = targetLevel(ctx.fr, posSide, startStep + 1);
       const t2 = targetLevel(ctx.fr, posSide, startStep + 2);
-      const slTxt = useMidEntryGuard ? `5m close ${posSide === 'LONG' ? '<' : '>'} ${posSide === 'LONG' ? ctx.fr.low : ctx.fr.high}` : `5m close ${posSide === 'LONG' ? '<' : '>'} ${m.fallbackSl}`;
+      const slTxt = `5m close ${posSide === 'LONG' ? '<' : '>'} $${optionBSlLevel(m, ctx.fr)}`;
       await notify(
         `🤝 Adopted Manual ${sym} ${posSide} (Qty: ${manualQty} @ $${entryPx})\n` +
         `30m Red Bar: $${ctx.fr.low}–$${ctx.fr.high} (H=$${H.toFixed(2)}) | At ${startStep}×\n` +
@@ -285,7 +293,7 @@ async function pollOnce(trader, state) {
         ? `Trail $${m.trailFloor}`
         : m.beArmed
           ? `BE $${(m.side === 'LONG' ? m.entryPrice * 1.0012 : m.entryPrice * 0.9988).toFixed(2)}`
-          : `5m close ${m.side === 'LONG' ? '<' : '>'} ${m.useMidEntryGuard ? (m.side === 'LONG' ? ctx.fr.low : ctx.fr.high) : m.fallbackSl}`;
+          : `5m close ${m.side === 'LONG' ? '<' : '>'} $${optionBSlLevel(m, ctx.fr)}`;
       await notify(
         `📊 ${sym} ${m.side} (${m.qty}) | Entry $${m.entryPrice} → $${markPx} (${upnl >= 0 ? '+' : ''}$${upnl.toFixed(2)})\n` +
         `Step: ${m.maxStep}× → Next +${nextK}× @ $${nextLvl} | Guard: ${guard}`
@@ -368,5 +376,6 @@ if (require.main === module) {
 
 module.exports = {
   targetLevel,
+  optionBSlLevel,
   evaluateBinanceRedBarStep,
 };
