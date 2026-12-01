@@ -99,7 +99,19 @@ function targetLevel(fr, side, k) {
   return +(side === 'LONG' ? fr.high + k * H : fr.low - k * H).toFixed(4);
 }
 
+function targetLevelForPos(m, fr, k) {
+  if (m && m.anchorPrice != null) {
+    const H = Math.max(1e-4, fr.high - fr.low);
+    return +(m.side === 'LONG' ? m.anchorPrice + k * H : m.anchorPrice - k * H).toFixed(4);
+  }
+  return targetLevel(fr, m.side, k);
+}
+
 function optionBSlLevel(m, fr) {
+  if (m && m.anchorPrice != null) {
+    const H = Math.max(1e-4, fr.high - fr.low);
+    return +(m.side === 'LONG' ? m.anchorPrice - H : m.anchorPrice + H).toFixed(4);
+  }
   if ((m.startStep || 0) >= 1) {
     return targetLevel(fr, m.side, m.startStep - 1);
   }
@@ -115,7 +127,7 @@ function evaluateBinanceRedBarStep(m, { price, fr, lastClosed5m, minQty = 0.001,
 
   const side = m.side;
   for (let k = m.maxStep + 1; k <= 12; k++) {
-    const lvl = targetLevel(fr, side, k);
+    const lvl = targetLevelForPos(m, fr, k);
     const hit = side === 'LONG' ? price >= lvl : price <= lvl;
     if (!hit) break;
     m.maxStep = k;
@@ -129,7 +141,7 @@ function evaluateBinanceRedBarStep(m, { price, fr, lastClosed5m, minQty = 0.001,
   }
 
   if (stepsGained >= 2) {
-    const newFloor = targetLevel(fr, side, m.maxStep - 1);
+    const newFloor = targetLevelForPos(m, fr, m.maxStep - 1);
     if (m.trailFloor == null || (side === 'LONG' ? newFloor > m.trailFloor : newFloor < m.trailFloor)) {
       m.trailFloor = newFloor;
       changed = true;
@@ -228,9 +240,11 @@ async function pollOnce(trader, state) {
     if (!m || m.side !== posSide) {
       const mid = (ctx.fr.high + ctx.fr.low) / 2;
       const useMidEntryGuard = posSide === 'LONG' ? markPx >= mid : markPx <= mid;
+      const isCounterTrend = posSide === 'SHORT' ? entryPx > ctx.fr.high : entryPx < ctx.fr.low;
+      const anchorPrice = isCounterTrend ? entryPx : null;
       let startStep = 0;
       for (let k = 1; k <= 12; k++) {
-        const lvl = targetLevel(ctx.fr, posSide, k);
+        const lvl = targetLevelForPos({ side: posSide, anchorPrice }, ctx.fr, k);
         if (posSide === 'LONG' ? markPx >= lvl : markPx <= lvl) startStep = k;
         else break;
       }
@@ -239,6 +253,7 @@ async function pollOnce(trader, state) {
         side: posSide,
         qty: manualQty,
         entryPrice: entryPx,
+        anchorPrice,
         frHigh: ctx.fr.high,
         frLow: ctx.fr.low,
         useMidEntryGuard,
@@ -253,12 +268,12 @@ async function pollOnce(trader, state) {
         adoptedAt: new Date().toISOString(),
       };
       state.managed[sym] = m;
-      const t1 = targetLevel(ctx.fr, posSide, startStep + 1);
-      const t2 = targetLevel(ctx.fr, posSide, startStep + 2);
+      const t1 = targetLevelForPos(m, ctx.fr, startStep + 1);
+      const t2 = targetLevelForPos(m, ctx.fr, startStep + 2);
       const slTxt = `5m close ${posSide === 'LONG' ? '<' : '>'} $${optionBSlLevel(m, ctx.fr)}`;
       await notify(
         `🤝 Adopted Manual ${sym} ${posSide} (Qty: ${manualQty} @ $${entryPx})\n` +
-        `30m Red Bar: $${ctx.fr.low}–$${ctx.fr.high} (H=$${H.toFixed(2)}) | At ${startStep}×\n` +
+        `30m Red Bar: $${ctx.fr.low}–$${ctx.fr.high} (H=$${H.toFixed(2)}) | At ${startStep}×${isCounterTrend ? ' (Counter-Trend H-Grid)' : ''}\n` +
         `Next: +${startStep + 1}× $${t1} (BE) · +${startStep + 2}× $${t2} (50% + Trail)\n` +
         `Option B SL: ${slTxt}`
       );
@@ -267,6 +282,10 @@ async function pollOnce(trader, state) {
 
     m.qty = manualQty;
     m.entryPrice = entryPx;
+    if (m.anchorPrice === undefined && m.maxStep === 0 && m.startStep === 0) {
+      const isCounterTrend = m.side === 'SHORT' ? m.entryPrice > ctx.fr.high : m.entryPrice < ctx.fr.low;
+      m.anchorPrice = isCounterTrend ? m.entryPrice : null;
+    }
     const prevStep = m.maxStep;
     const { actions } = evaluateBinanceRedBarStep(m, {
       price: markPx,
@@ -278,16 +297,16 @@ async function pollOnce(trader, state) {
 
     if (m.maxStep > prevStep && actions.length === 0) {
       const nextK = m.maxStep + 1;
-      const nextLvl = targetLevel(ctx.fr, m.side, nextK);
+      const nextLvl = targetLevelForPos(m, ctx.fr, nextK);
       await notify(
-        `🎯 ${sym} ${m.side} hit +${m.maxStep}× ($${targetLevel(ctx.fr, m.side, m.maxStep)})!\n` +
+        `🎯 ${sym} ${m.side} hit +${m.maxStep}× ($${targetLevelForPos(m, ctx.fr, m.maxStep)})!\n` +
         `Next: +${nextK}× @ $${nextLvl} | Mark: $${markPx}\n` +
         `BE Armed: ${m.beArmed ? '✅' : 'No'} | Trail Floor: ${m.trailFloor ? `$${m.trailFloor}` : 'None'}`
       );
     } else if (actions.length === 0 && ctx.lastClosed5m && ctx.lastClosed5m.t > (m.lastStatusBarTs || 0)) {
       m.lastStatusBarTs = ctx.lastClosed5m.t;
       const nextK = m.maxStep + 1;
-      const nextLvl = targetLevel(ctx.fr, m.side, nextK);
+      const nextLvl = targetLevelForPos(m, ctx.fr, nextK);
       const upnl = parseFloat(row?.unRealizedProfit || 0);
       const guard = m.trailFloor != null
         ? `Trail $${m.trailFloor}`
@@ -376,6 +395,7 @@ if (require.main === module) {
 
 module.exports = {
   targetLevel,
+  targetLevelForPos,
   optionBSlLevel,
   evaluateBinanceRedBarStep,
 };
