@@ -99,18 +99,52 @@ function targetLevel(fr, side, k) {
   return +(side === 'LONG' ? fr.high + k * H : fr.low - k * H).toFixed(4);
 }
 
+function gridLine(fr, n) {
+  const H = Math.max(1e-4, fr.high - fr.low);
+  if (n <= 0) return +(fr.low + n * H).toFixed(4);
+  return +(fr.high + (n - 1) * H).toFixed(4);
+}
+
+function computeRelativeGrid(fr, side, entryPx) {
+  const H = Math.max(1e-4, fr.high - fr.low);
+  let baseGridN = side === 'LONG' ? 2 : -1;
+  if (side === 'LONG') {
+    const minT = entryPx + 0.15 * H;
+    for (let n = -20; n <= 30; n++) {
+      if (gridLine(fr, n) >= minT) { baseGridN = n; break; }
+    }
+  } else {
+    const maxT = entryPx - 0.15 * H;
+    for (let n = 30; n >= -20; n--) {
+      if (gridLine(fr, n) <= maxT) { baseGridN = n; break; }
+    }
+  }
+  let slGridN = side === 'LONG' ? 0 : 1;
+  if (side === 'LONG') {
+    const maxSl = entryPx - 0.25 * H;
+    for (let n = 30; n >= -20; n--) {
+      if (gridLine(fr, n) <= maxSl) { slGridN = n; break; }
+    }
+  } else {
+    const minSl = entryPx + 0.25 * H;
+    for (let n = -20; n <= 30; n++) {
+      if (gridLine(fr, n) >= minSl) { slGridN = n; break; }
+    }
+  }
+  return { baseGridN, slGridN };
+}
+
 function targetLevelForPos(m, fr, k) {
-  if (m && m.anchorPrice != null) {
-    const H = Math.max(1e-4, fr.high - fr.low);
-    return +(m.side === 'LONG' ? m.anchorPrice + k * H : m.anchorPrice - k * H).toFixed(4);
+  if (m && m.baseGridN != null) {
+    const n = m.baseGridN + (m.side === 'LONG' ? (k - 1) : -(k - 1));
+    return gridLine(fr, n);
   }
   return targetLevel(fr, m.side, k);
 }
 
 function optionBSlLevel(m, fr) {
-  if (m && m.anchorPrice != null) {
-    const H = Math.max(1e-4, fr.high - fr.low);
-    return +(m.side === 'LONG' ? m.anchorPrice - H : m.anchorPrice + H).toFixed(4);
+  if (m && m.slGridN != null) {
+    return gridLine(fr, m.slGridN);
   }
   if ((m.startStep || 0) >= 1) {
     return targetLevel(fr, m.side, m.startStep - 1);
@@ -238,28 +272,18 @@ async function pollOnce(trader, state) {
 
     let m = state.managed[sym];
     if (!m || m.side !== posSide) {
-      const mid = (ctx.fr.high + ctx.fr.low) / 2;
-      const useMidEntryGuard = posSide === 'LONG' ? markPx >= mid : markPx <= mid;
-      const isCounterTrend = posSide === 'SHORT' ? entryPx > ctx.fr.high : entryPx < ctx.fr.low;
-      const anchorPrice = isCounterTrend ? entryPx : null;
-      let startStep = 0;
-      for (let k = 1; k <= 12; k++) {
-        const lvl = targetLevelForPos({ side: posSide, anchorPrice }, ctx.fr, k);
-        if (posSide === 'LONG' ? markPx >= lvl : markPx <= lvl) startStep = k;
-        else break;
-      }
+      const { baseGridN, slGridN } = computeRelativeGrid(ctx.fr, posSide, entryPx);
       m = {
         sym,
         side: posSide,
         qty: manualQty,
         entryPrice: entryPx,
-        anchorPrice,
+        baseGridN,
+        slGridN,
         frHigh: ctx.fr.high,
         frLow: ctx.fr.low,
-        useMidEntryGuard,
-        fallbackSl: +(posSide === 'LONG' ? markPx - 1.5 * H : markPx + 1.5 * H).toFixed(4),
-        startStep,
-        maxStep: startStep,
+        startStep: 0,
+        maxStep: 0,
         beArmed: false,
         tp2Done: false,
         trailFloor: null,
@@ -268,13 +292,13 @@ async function pollOnce(trader, state) {
         adoptedAt: new Date().toISOString(),
       };
       state.managed[sym] = m;
-      const t1 = targetLevelForPos(m, ctx.fr, startStep + 1);
-      const t2 = targetLevelForPos(m, ctx.fr, startStep + 2);
+      const t1 = targetLevelForPos(m, ctx.fr, 1);
+      const t2 = targetLevelForPos(m, ctx.fr, 2);
       const slTxt = `5m close ${posSide === 'LONG' ? '<' : '>'} $${optionBSlLevel(m, ctx.fr)}`;
       await notify(
         `🤝 Adopted Manual ${sym} ${posSide} (Qty: ${manualQty} @ $${entryPx})\n` +
-        `30m Red Bar: $${ctx.fr.low}–$${ctx.fr.high} (H=$${H.toFixed(2)}) | At ${startStep}×${isCounterTrend ? ' (Counter-Trend H-Grid)' : ''}\n` +
-        `Next: +${startStep + 1}× $${t1} (BE) · +${startStep + 2}× $${t2} (50% + Trail)\n` +
+        `30m Red Bar: $${ctx.fr.low}–$${ctx.fr.high} (H=$${H.toFixed(2)})\n` +
+        `Next: +1× $${t1} (BE) · +2× $${t2} (50% + Trail)\n` +
         `Option B SL: ${slTxt}`
       );
       continue;
@@ -282,9 +306,15 @@ async function pollOnce(trader, state) {
 
     m.qty = manualQty;
     m.entryPrice = entryPx;
-    if (m.anchorPrice === undefined && m.maxStep === 0 && m.startStep === 0) {
-      const isCounterTrend = m.side === 'SHORT' ? m.entryPrice > ctx.fr.high : m.entryPrice < ctx.fr.low;
-      m.anchorPrice = isCounterTrend ? m.entryPrice : null;
+    if (m.baseGridN == null) {
+      const { baseGridN, slGridN } = computeRelativeGrid(ctx.fr, m.side, m.entryPrice);
+      m.baseGridN = baseGridN;
+      m.slGridN = slGridN;
+      delete m.anchorPrice;
+      if (!m.beArmed) {
+        m.startStep = 0;
+        m.maxStep = 0;
+      }
     }
     const prevStep = m.maxStep;
     const { actions } = evaluateBinanceRedBarStep(m, {
@@ -395,6 +425,8 @@ if (require.main === module) {
 
 module.exports = {
   targetLevel,
+  gridLine,
+  computeRelativeGrid,
   targetLevelForPos,
   optionBSlLevel,
   evaluateBinanceRedBarStep,
