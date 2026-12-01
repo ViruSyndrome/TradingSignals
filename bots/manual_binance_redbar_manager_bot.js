@@ -109,12 +109,12 @@ function computeRelativeGrid(fr, side, entryPx) {
   const H = Math.max(1e-4, fr.high - fr.low);
   let baseGridN = side === 'LONG' ? 2 : -1;
   if (side === 'LONG') {
-    const minT = entryPx + 0.15 * H;
+    const minT = entryPx + 0.35 * H;
     for (let n = -20; n <= 30; n++) {
       if (gridLine(fr, n) >= minT) { baseGridN = n; break; }
     }
   } else {
-    const maxT = entryPx - 0.15 * H;
+    const maxT = entryPx - 0.35 * H;
     for (let n = 30; n >= -20; n--) {
       if (gridLine(fr, n) <= maxT) { baseGridN = n; break; }
     }

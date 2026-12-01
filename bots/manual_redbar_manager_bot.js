@@ -129,6 +129,58 @@ function targetLevel(fr, side, k) {
   return +(side === 'LONG' ? fr.high + k * H : fr.low - k * H).toFixed(2);
 }
 
+function gridLine(fr, n) {
+  const H = Math.max(1, fr.high - fr.low);
+  if (n <= 0) return +(fr.low + n * H).toFixed(2);
+  return +(fr.high + (n - 1) * H).toFixed(2);
+}
+
+function computeRelativeGrid(fr, side, entrySpot) {
+  const H = Math.max(1, fr.high - fr.low);
+  let baseGridN = side === 'LONG' ? 2 : -1;
+  if (side === 'LONG') {
+    const minT = entrySpot + 0.35 * H;
+    for (let n = -20; n <= 30; n++) {
+      if (gridLine(fr, n) >= minT) { baseGridN = n; break; }
+    }
+  } else {
+    const maxT = entrySpot - 0.35 * H;
+    for (let n = 30; n >= -20; n--) {
+      if (gridLine(fr, n) <= maxT) { baseGridN = n; break; }
+    }
+  }
+  let slGridN = side === 'LONG' ? 0 : 1;
+  if (side === 'LONG') {
+    const maxSl = entrySpot - 0.25 * H;
+    for (let n = 30; n >= -20; n--) {
+      if (gridLine(fr, n) <= maxSl) { slGridN = n; break; }
+    }
+  } else {
+    const minSl = entrySpot + 0.25 * H;
+    for (let n = -20; n <= 30; n++) {
+      if (gridLine(fr, n) >= minSl) { slGridN = n; break; }
+    }
+  }
+  return { baseGridN, slGridN };
+}
+
+function targetLevelForPos(m, fr, k) {
+  if (m && m.baseGridN != null) {
+    const n = m.baseGridN + (m.side === 'LONG' ? (k - 1) : -(k - 1));
+    return gridLine(fr, n);
+  }
+  return targetLevel(fr, m.side, k);
+}
+
+function optionBSlLevel(m, fr) {
+  if (m && m.slGridN != null) {
+    return gridLine(fr, m.slGridN);
+  }
+  return m.useMidEntryGuard
+    ? (m.side === 'LONG' ? fr.low : fr.high)
+    : m.fallbackSlSpot;
+}
+
 /**
  * Pure step evaluator for unit testing and live position management.
  * Returns { actions: [{ type: 'PARTIAL_SELL' | 'FULL_EXIT', lots, reason }], stateChanged }
@@ -143,7 +195,7 @@ function evaluateManualRedBarStep(m, { spot, optLtp, fr, lastClosed5m, istMins }
 
   // 1. Check stepped target progression (1x, 2x, 3x, ...)
   for (let k = m.maxStep + 1; k <= 12; k++) {
-    const lvl = targetLevel(fr, side, k);
+    const lvl = targetLevelForPos(m, fr, k);
     const hit = side === 'LONG' ? spot >= lvl : spot <= lvl;
     if (!hit) break;
     m.maxStep = k;
@@ -164,7 +216,7 @@ function evaluateManualRedBarStep(m, { spot, optLtp, fr, lastClosed5m, istMins }
   }
 
   if (stepsGained >= 2) {
-    const newFloor = targetLevel(fr, side, m.maxStep - 1);
+    const newFloor = targetLevelForPos(m, fr, m.maxStep - 1);
     if (m.spotFloor == null || (side === 'LONG' ? newFloor > m.spotFloor : newFloor < m.spotFloor)) {
       m.spotFloor = newFloor;
       changed = true;
@@ -197,9 +249,8 @@ function evaluateManualRedBarStep(m, { spot, optLtp, fr, lastClosed5m, istMins }
 
   if (!m.beArmed && lastClosed5m && lastClosed5m.t > (m.lastSlBarTs || 0)) {
     m.lastSlBarTs = lastClosed5m.t;
-    const edgeInvalid = m.useMidEntryGuard
-      ? (side === 'LONG' ? lastClosed5m.c < fr.low : lastClosed5m.c > fr.high)
-      : (side === 'LONG' ? lastClosed5m.c < m.fallbackSlSpot : lastClosed5m.c > m.fallbackSlSpot);
+    const slLvl = optionBSlLevel(m, fr);
+    const edgeInvalid = side === 'LONG' ? lastClosed5m.c < slLvl : lastClosed5m.c > slLvl;
     if (edgeInvalid) {
       actions.push({ type: 'FULL_EXIT', lots: m.lots, reason: 'OPTION_B_5M_REDBAR_SL' });
       return { actions, changed };
@@ -287,24 +338,17 @@ async function pollOnce(dhan, state) {
     let m = state.managed[p.key];
     if (!m) {
       const H = Math.max(1, ctx.fr.high - ctx.fr.low);
-      const mid = (ctx.fr.high + ctx.fr.low) / 2;
-      const useMidEntryGuard = p.side === 'LONG' ? ctx.spot >= mid : ctx.spot <= mid;
-      let startStep = 0;
-      for (let k = 1; k <= 12; k++) {
-        const lvl = targetLevel(ctx.fr, p.side, k);
-        if (p.side === 'LONG' ? ctx.spot >= lvl : ctx.spot <= lvl) startStep = k;
-        else break;
-      }
+      const { baseGridN, slGridN } = computeRelativeGrid(ctx.fr, p.side, ctx.spot);
       m = {
         ...p,
         initialLots: p.lots,
         entrySpot: ctx.spot,
+        baseGridN,
+        slGridN,
         frHigh: ctx.fr.high,
         frLow: ctx.fr.low,
-        useMidEntryGuard,
-        fallbackSlSpot: +(p.side === 'LONG' ? ctx.spot - 1.5 * H : ctx.spot + 1.5 * H).toFixed(2),
-        startStep,
-        maxStep: startStep,
+        startStep: 0,
+        maxStep: 0,
         beArmed: false,
         tp1Done: false,
         tp2Done: false,
@@ -313,20 +357,25 @@ async function pollOnce(dhan, state) {
         adoptedAt: new Date().toISOString(),
       };
       state.managed[p.key] = m;
-      const t1 = targetLevel(ctx.fr, p.side, startStep + 1);
-      const t2 = targetLevel(ctx.fr, p.side, startStep + 2);
-      const slTxt = useMidEntryGuard ? `5m close ${p.side === 'LONG' ? '<' : '>'} ${p.side === 'LONG' ? ctx.fr.low : ctx.fr.high}` : `5m close ${p.side === 'LONG' ? '<' : '>'} ${m.fallbackSlSpot}`;
+      const t1 = targetLevelForPos(m, ctx.fr, 1);
+      const t2 = targetLevelForPos(m, ctx.fr, 2);
+      const slTxt = `5m close ${p.side === 'LONG' ? '<' : '>'} ${optionBSlLevel(m, ctx.fr)}`;
       await notify(
         `🤝 Adopted Manual ${p.tradingSymbol} (${p.lots} lot${p.lots > 1 ? 's' : ''}, ${p.productType})\n` +
-        `Entry Opt: ₹${p.entryOpt.toFixed(1)} | ${p.sym} Spot: ${ctx.spot.toFixed(1)} (at ${startStep}×)\n` +
+        `Entry Opt: ₹${p.entryOpt.toFixed(1)} | ${p.sym} Spot: ${ctx.spot.toFixed(1)}\n` +
         `5m Red Bar: ${ctx.fr.low.toFixed(1)}–${ctx.fr.high.toFixed(1)} (H=${H.toFixed(1)})\n` +
-        `Next: +${startStep + 1}× ${t1} (BE) · +${startStep + 2}× ${t2} (${p.lots >= 2 ? 'Partial+Trail' : 'Lock'})\n` +
+        `Next: +1× ${t1} (BE) · +2× ${t2} (${p.lots >= 2 ? 'Partial+Trail' : 'Lock'})\n` +
         `Option B SL: ${slTxt}`
       );
       continue; // Never evaluate exit on the exact adoption poll
     } else {
       m.qty = p.qty;
       m.lots = p.lots;
+      if (m.baseGridN == null) {
+        const { baseGridN, slGridN } = computeRelativeGrid(ctx.fr, m.side, m.entrySpot || ctx.spot);
+        m.baseGridN = baseGridN;
+        m.slGridN = slGridN;
+      }
     }
 
     const optLtp = await fetchOptionLtp(dhan, p);
@@ -341,17 +390,17 @@ async function pollOnce(dhan, state) {
 
     if (m.maxStep > prevStep && actions.length === 0) {
       const nextK = m.maxStep + 1;
-      const nextLvl = targetLevel(ctx.fr, p.side, nextK);
+      const nextLvl = targetLevelForPos(m, ctx.fr, nextK);
       const dist = Math.abs(nextLvl - ctx.spot).toFixed(1);
       await notify(
-        `🎯 ${p.tradingSymbol} hit +${m.maxStep}× (${targetLevel(ctx.fr, p.side, m.maxStep)})!\n` +
+        `🎯 ${p.tradingSymbol} hit +${m.maxStep}× (${targetLevelForPos(m, ctx.fr, m.maxStep)})!\n` +
         `Next: +${nextK}× @ ${nextLvl} (${dist}p away) | Opt LTP: ${optLtp > 0 ? `₹${optLtp.toFixed(1)}` : 'N/A'}\n` +
         `BE Lock: ${m.beArmed ? `₹${m.entryOpt.toFixed(1)} ✅` : 'Pending +1×'} | Spot Trail: ${m.spotFloor || 'None'}`
       );
     } else if (actions.length === 0 && ctx.lastClosed5m && ctx.lastClosed5m.t > (m.lastStatusBarTs || 0)) {
       m.lastStatusBarTs = ctx.lastClosed5m.t;
       const nextK = m.maxStep + 1;
-      const nextLvl = targetLevel(ctx.fr, p.side, nextK);
+      const nextLvl = targetLevelForPos(m, ctx.fr, nextK);
       const dist = Math.abs(nextLvl - ctx.spot).toFixed(1);
       const estRs = (optLtp > 0 && m.entryOpt > 0) ? Math.round((optLtp - m.entryOpt) * p.qty) : null;
       const pnlTxt = estRs != null ? `${estRs >= 0 ? '+' : ''}₹${estRs}` : 'N/A';
@@ -359,7 +408,7 @@ async function pollOnce(dhan, state) {
         ? `Spot Trail ${m.spotFloor}`
         : m.beArmed
           ? `Opt BE ₹${m.entryOpt.toFixed(1)}`
-          : `5m close ${p.side === 'LONG' ? '<' : '>'} ${m.useMidEntryGuard ? (p.side === 'LONG' ? ctx.fr.low : ctx.fr.high) : m.fallbackSlSpot}`;
+          : `5m close ${p.side === 'LONG' ? '<' : '>'} ${optionBSlLevel(m, ctx.fr)}`;
       await notify(
         `📊 ${p.tradingSymbol} (${p.lots} lot${p.lots > 1 ? 's' : ''}) | Opt: ₹${m.entryOpt.toFixed(1)} → ${optLtp > 0 ? `₹${optLtp.toFixed(1)}` : 'N/A'} (${pnlTxt})\n` +
         `${p.sym} Spot: ${ctx.spot.toFixed(1)} | Step: ${m.maxStep}× → Next +${nextK}× @ ${nextLvl} (${dist}p away)\n` +
@@ -456,5 +505,9 @@ if (require.main === module) {
 module.exports = {
   parseDhanOptionPosition,
   targetLevel,
+  gridLine,
+  computeRelativeGrid,
+  targetLevelForPos,
+  optionBSlLevel,
   evaluateManualRedBarStep,
 };
