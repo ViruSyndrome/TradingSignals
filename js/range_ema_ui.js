@@ -3578,14 +3578,13 @@ const RangeEmaUI = {
           }
 
           // Resting chart: SMART Forward Targets (next 2 pending Orange + latest reached Green/Red).
-          // Hovering: show all stepped shelves.
-          const lastUpReached = shelves.filter((s) => s.dir === 1 && s.reached).slice(-1);
+          // Hovering: show up to last 3 reached + next 2 pending (never 17 stacked lines).
+          const reachedKeep = isHovering ? -3 : -1;
+          const lastUpReached = shelves.filter((s) => s.dir === 1 && s.reached).slice(reachedKeep);
           const next2Up = shelves.filter((s) => s.dir === 1 && !s.reached).slice(0, 2);
-          const lastDnReached = shelves.filter((s) => s.dir === -1 && s.reached).slice(-1);
+          const lastDnReached = shelves.filter((s) => s.dir === -1 && s.reached).slice(reachedKeep);
           const next2Dn = shelves.filter((s) => s.dir === -1 && !s.reached).slice(0, 2);
-          const visibleShelves = isHovering
-            ? shelves
-            : [...lastUpReached, ...next2Up, ...lastDnReached, ...next2Dn];
+          const visibleShelves = [...lastUpReached, ...next2Up, ...lastDnReached, ...next2Dn];
 
           for (const sh of visibleShelves) {
             const y = yScale.getPixelForValue(sh.v);

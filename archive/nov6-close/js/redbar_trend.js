@@ -682,7 +682,10 @@ const RedBarTrend = {
     const startJ = (markEndTs != null && instId !== 'NG') ? 0 : 1;
     for (let j = startJ; j < dayBars.length; j++) {
       const { bar, index } = dayBars[j];
-      if (bar.c < bar.o) {
+      const rng = bar.h - bar.l;
+      // Skip dead-hour micro-dojis on 24h global 30m charts (< 0.10% range) so 1x/2x targets aren't barcode-tight
+      if (isEarlyMark && barMs >= 30 * 60000 && bar.c > 0 && rng < bar.c * 0.001) continue;
+      if (bar.c < bar.o && rng > 0) {
         return {
           high: bar.h,
           low: bar.l,
