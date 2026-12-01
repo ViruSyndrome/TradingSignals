@@ -101,6 +101,13 @@ function parseDhanOptionPosition(p) {
   if (!isCall && !isPut) return null;
   const lotQty = sym === 'SENSEX' ? 20 : 65;
   const lots = Math.max(1, Math.round(qty / lotQty));
+  const buyAvg = Number(p?.buyAvg || p?.costPrice || 0);
+  const liveOptLtp = (buyAvg > 0 && p?.unrealizedProfit != null)
+    ? Math.max(0.05, +(buyAvg + Number(p.unrealizedProfit) / qty).toFixed(2))
+    : 0;
+  // If re-entering the same strike intraday, Dhan buyAvg blends earlier closed trades; prefer liveOptLtp at adoption
+  const isReentry = Number(p?.dayBuyQty || qty) > qty;
+  const entryOpt = (isReentry && liveOptLtp > 0) ? liveOptLtp : buyAvg;
   return {
     key: `${p.securityId}:${String(p.productType || 'INTRADAY').toUpperCase()}`,
     securityId: String(p.securityId),
@@ -112,10 +119,8 @@ function parseDhanOptionPosition(p) {
     qty,
     lotQty,
     lots,
-    entryOpt: Number(p.buyAvg || p.costPrice || 0),
-    liveOptLtp: (Number(p.buyAvg || p.costPrice || 0) > 0 && p.unrealizedProfit != null)
-      ? Math.max(0.05, +(Number(p.buyAvg || p.costPrice || 0) + Number(p.unrealizedProfit) / qty).toFixed(2))
-      : 0,
+    entryOpt,
+    liveOptLtp,
   };
 }
 
@@ -145,19 +150,20 @@ function evaluateManualRedBarStep(m, { spot, optLtp, fr, lastClosed5m, istMins }
     changed = true;
   }
 
-  // 2. Arm BE & lot-aware partial TP at +1x and +2x
-  if (m.maxStep >= 1 && !m.beArmed) {
+  // 2. Arm BE & lot-aware partial TP ONLY after advancing past startStep (never on the entry bar itself)
+  const stepsGained = m.maxStep - (m.startStep || 0);
+  if (stepsGained >= 1 && !m.beArmed) {
     m.beArmed = true;
     changed = true;
     if (m.initialLots >= 3 && !m.tp1Done && m.lots > 1) {
       const sellLots = Math.min(m.lots - 1, Math.max(1, Math.floor(m.initialLots / 3)));
       m.tp1Done = true;
-      actions.push({ type: 'PARTIAL_SELL', lots: sellLots, reason: 'TP_1X_PARTIAL', step: 1 });
+      actions.push({ type: 'PARTIAL_SELL', lots: sellLots, reason: 'TP_1X_PARTIAL', step: m.maxStep });
       return { actions, changed };
     }
   }
 
-  if (m.maxStep >= 2) {
+  if (stepsGained >= 2) {
     const newFloor = targetLevel(fr, side, m.maxStep - 1);
     if (m.spotFloor == null || (side === 'LONG' ? newFloor > m.spotFloor : newFloor < m.spotFloor)) {
       m.spotFloor = newFloor;
@@ -169,7 +175,7 @@ function evaluateManualRedBarStep(m, { spot, optLtp, fr, lastClosed5m, istMins }
         : Math.min(m.lots - 1, Math.max(1, Math.floor(m.initialLots / 3)));
       if (sellLots > 0) {
         m.tp2Done = true;
-        actions.push({ type: 'PARTIAL_SELL', lots: sellLots, reason: 'TP_2X_PARTIAL', step: 2 });
+        actions.push({ type: 'PARTIAL_SELL', lots: sellLots, reason: 'TP_2X_PARTIAL', step: m.maxStep });
         return { actions, changed };
       }
     }
@@ -283,6 +289,12 @@ async function pollOnce(dhan, state) {
       const H = Math.max(1, ctx.fr.high - ctx.fr.low);
       const mid = (ctx.fr.high + ctx.fr.low) / 2;
       const useMidEntryGuard = p.side === 'LONG' ? ctx.spot >= mid : ctx.spot <= mid;
+      let startStep = 0;
+      for (let k = 1; k <= 12; k++) {
+        const lvl = targetLevel(ctx.fr, p.side, k);
+        if (p.side === 'LONG' ? ctx.spot >= lvl : ctx.spot <= lvl) startStep = k;
+        else break;
+      }
       m = {
         ...p,
         initialLots: p.lots,
@@ -291,7 +303,8 @@ async function pollOnce(dhan, state) {
         frLow: ctx.fr.low,
         useMidEntryGuard,
         fallbackSlSpot: +(p.side === 'LONG' ? ctx.spot - 1.5 * H : ctx.spot + 1.5 * H).toFixed(2),
-        maxStep: 0,
+        startStep,
+        maxStep: startStep,
         beArmed: false,
         tp1Done: false,
         tp2Done: false,
@@ -300,20 +313,20 @@ async function pollOnce(dhan, state) {
         adoptedAt: new Date().toISOString(),
       };
       state.managed[p.key] = m;
-      const t1 = targetLevel(ctx.fr, p.side, 1);
-      const t2 = targetLevel(ctx.fr, p.side, 2);
+      const t1 = targetLevel(ctx.fr, p.side, startStep + 1);
+      const t2 = targetLevel(ctx.fr, p.side, startStep + 2);
       const slTxt = useMidEntryGuard ? `5m close ${p.side === 'LONG' ? '<' : '>'} ${p.side === 'LONG' ? ctx.fr.low : ctx.fr.high}` : `5m close ${p.side === 'LONG' ? '<' : '>'} ${m.fallbackSlSpot}`;
       await notify(
         `🤝 Adopted Manual ${p.tradingSymbol} (${p.lots} lot${p.lots > 1 ? 's' : ''}, ${p.productType})\n` +
-        `Entry Opt: ₹${p.entryOpt.toFixed(1)} | ${p.sym} Spot: ${ctx.spot.toFixed(1)}\n` +
+        `Entry Opt: ₹${p.entryOpt.toFixed(1)} | ${p.sym} Spot: ${ctx.spot.toFixed(1)} (at ${startStep}×)\n` +
         `5m Red Bar: ${ctx.fr.low.toFixed(1)}–${ctx.fr.high.toFixed(1)} (H=${H.toFixed(1)})\n` +
-        `Next: +1× ${t1} (BE) · +2× ${t2} (${p.lots >= 2 ? 'Partial+Trail' : 'Lock +1×'})\n` +
+        `Next: +${startStep + 1}× ${t1} (BE) · +${startStep + 2}× ${t2} (${p.lots >= 2 ? 'Partial+Trail' : 'Lock'})\n` +
         `Option B SL: ${slTxt}`
       );
+      continue; // Never evaluate exit on the exact adoption poll
     } else {
       m.qty = p.qty;
       m.lots = p.lots;
-      if (p.entryOpt > 0) m.entryOpt = p.entryOpt;
     }
 
     const optLtp = await fetchOptionLtp(dhan, p);
