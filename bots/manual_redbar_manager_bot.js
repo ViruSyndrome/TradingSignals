@@ -245,7 +245,7 @@ async function pollOnce(dhan, state) {
   const symCtx = {};
   for (const sym of [...new Set(manualList.map((p) => p.sym))]) {
     try {
-      const bars5m = completedBars(await fetchSymbolBars(sym, '5m', { dhan, count: 160 }), 5 * 60000);
+      const bars5m = completedBars(await fetchSymbolBars(dhan, sym, '5m', 5), 5 * 60000);
       const fr = RedBarTrend.firstRedBarOfSession(bars5m, clk.day, { dayMode: 'ist', barMs: 5 * 60000 });
       const spot = (await getSpotLtp(dhan, sym)) || bars5m[bars5m.length - 1]?.c || 0;
       symCtx[sym] = {
