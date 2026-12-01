@@ -246,7 +246,7 @@ async function pollOnce(dhan, state) {
   for (const sym of [...new Set(manualList.map((p) => p.sym))]) {
     try {
       const bars5m = completedBars(await fetchSymbolBars(dhan, sym, '5m', 5), 5 * 60000);
-      const fr = RedBarTrend.firstRedBarOfSession(bars5m, clk.day, { dayMode: 'ist', barMs: 5 * 60000 });
+      const fr = RedBarTrend.firstRedBarOfSession(bars5m, clk.dateStr, { dayMode: 'ist', barMs: 5 * 60000 });
       const spot = (await getSpotLtp(dhan, sym)) || bars5m[bars5m.length - 1]?.c || 0;
       symCtx[sym] = {
         fr,
@@ -392,7 +392,7 @@ async function main() {
   for (const sym of ['NIFTY', 'SENSEX']) {
     try {
       const b5 = completedBars(await fetchSymbolBars(dhan, sym, '5m', 5), 5 * 60000);
-      const fr = RedBarTrend.firstRedBarOfSession(b5, clk0.day, { dayMode: 'ist', barMs: 5 * 60000 });
+      const fr = RedBarTrend.firstRedBarOfSession(b5, clk0.dateStr, { dayMode: 'ist', barMs: 5 * 60000 });
       const spot = (await getSpotLtp(dhan, sym)) || b5[b5.length - 1]?.c || 0;
       if (fr) {
         bootLines.push(`${sym} (${spot.toFixed(1)}): 5m Red ${fr.low.toFixed(1)}–${fr.high.toFixed(1)} | +1× ${targetLevel(fr, 'LONG', 1)} / -1× ${targetLevel(fr, 'SHORT', 1)}`);
