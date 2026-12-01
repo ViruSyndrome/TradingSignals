@@ -1,0 +1,394 @@
+'use strict';
+
+/**
+ * manual_redbar_manager_bot.js — Manual Trade Takeover Bot (Option B + Lot-Aware Mode C Exits)
+ *
+ * Watches Dhan live positions every 15s, skips positions owned by AI Renko / Patrick bots,
+ * and adopts any manual NIFTY/SENSEX Call or Put position you enter.
+ *
+ * Reference Levels:
+ *   - Underlying Index (NIFTY / SENSEX) 5m First Red Bar (same lines as TrendRunner 5m chart):
+ *       CE (LONG):  T_k = fr.high + k * H   | Option B SL (before +1x): 5m close < fr.low
+ *       PE (SHORT): T_k = fr.low  - k * H   | Option B SL (before +1x): 5m close > fr.high
+ *
+ * Lot-Aware Exit & Trailing Rules:
+ *   - 1 Lot:   +1x -> Breakeven option lock | +2x -> lock +1x Spot floor | +k(>=3)x -> lock +(k-1)x
+ *   - 2 Lots:  +1x -> Breakeven lock        | +2x -> book 1 lot (50%) + lock +1x on runner (+k -> k-1)
+ *   - 3+ Lots: +1x -> book ~1/3 + BE lock   | +2x -> book ~1/3 + lock +1x | runner trails 1x behind
+ *   - Intraday (MIS): auto-exits at 15:20 IST (before Dhan 15:25 RMS squareoff).
+ */
+
+require('dotenv').config();
+const fs = require('fs');
+const path = require('path');
+const RedBarTrend = require('../archive/nov6-close/js/redbar_trend.js');
+const {
+  createNotifier,
+  loadJsonState,
+  saveJsonState,
+  completedBars,
+  fetchSymbolBars,
+  getIstClock,
+  getSpotLtp,
+  executeOptionSwingOrder,
+  createDhanClient,
+  isDhanConfigured,
+} = require('../js/futures_bot_runtime.js');
+
+const BOT_NAME = 'MANUAL_REDBAR_MGR';
+const STATE_PATH = path.join(__dirname, 'state_manual_redbar_mgr.json');
+const BOT_STATE_FILES = [
+  path.join(__dirname, 'state_ai_renko_st.json'),
+  path.join(__dirname, 'state_ai_renko_sensex_st.json'),
+  path.join(__dirname, 'state_patrick_futures.json'),
+];
+
+const ONCE = process.argv.includes('--once');
+const OFFLINE = process.argv.includes('--offline');
+const AUTO_TRADE = !OFFLINE && String(process.env.MANUAL_MGR_AUTO_TRADE || 'true').toLowerCase() === 'true';
+const POLL_MS = Math.max(10000, Number(process.env.MANUAL_MGR_POLL_MS || 15000));
+
+const rawNotify = createNotifier(BOT_NAME);
+const notify = async (msg) => {
+  if (OFFLINE) {
+    console.log(`[${BOT_NAME}][OFFLINE] ${String(msg).replace(/\n/g, ' | ')}`);
+    return;
+  }
+  return rawNotify(msg);
+};
+
+function makeDefaultState() {
+  return {
+    bot: BOT_NAME,
+    managed: {}, // key: `${securityId}:${productType}`
+    closedTrades: [],
+    lastPollIso: '',
+  };
+}
+
+function getBotOwnedSecurityIds() {
+  const owned = new Set();
+  for (const fp of BOT_STATE_FILES) {
+    try {
+      if (!fs.existsSync(fp)) continue;
+      const raw = JSON.parse(fs.readFileSync(fp, 'utf8'));
+      const candidates = [
+        raw?.modeC?.pos,
+        raw?.pos,
+        ...(raw?.bySymbol ? Object.values(raw.bySymbol).map((x) => x?.pos) : []),
+      ];
+      for (const p of candidates) {
+        if (p && p.liveOrderPlaced && p.optSecurityId) {
+          owned.add(String(p.optSecurityId));
+        }
+      }
+    } catch (_) {}
+  }
+  return owned;
+}
+
+function parseDhanOptionPosition(p) {
+  const qty = Number(p?.netQty || 0);
+  if (!(qty > 0)) return null;
+  const seg = String(p?.exchangeSegment || '').toUpperCase();
+  if (seg !== 'NSE_FNO' && seg !== 'BSE_FNO') return null;
+  const symText = String(p?.tradingSymbol || '').toUpperCase();
+  const sym = symText.startsWith('SENSEX') ? 'SENSEX' : symText.startsWith('NIFTY') ? 'NIFTY' : null;
+  if (!sym) return null;
+  const optType = String(p?.drvOptionType || '').toUpperCase();
+  const isCall = optType === 'CALL' || /-CE$/i.test(symText);
+  const isPut = optType === 'PUT' || /-PE$/i.test(symText);
+  if (!isCall && !isPut) return null;
+  const lotQty = sym === 'SENSEX' ? 20 : 65;
+  const lots = Math.max(1, Math.round(qty / lotQty));
+  return {
+    key: `${p.securityId}:${String(p.productType || 'INTRADAY').toUpperCase()}`,
+    securityId: String(p.securityId),
+    tradingSymbol: p.tradingSymbol,
+    exchangeSegment: seg,
+    productType: String(p.productType || 'INTRADAY').toUpperCase(),
+    sym,
+    side: isCall ? 'LONG' : 'SHORT',
+    qty,
+    lotQty,
+    lots,
+    entryOpt: Number(p.buyAvg || p.costPrice || 0),
+  };
+}
+
+function targetLevel(fr, side, k) {
+  const H = Math.max(1, fr.high - fr.low);
+  return +(side === 'LONG' ? fr.high + k * H : fr.low - k * H).toFixed(2);
+}
+
+/**
+ * Pure step evaluator for unit testing and live position management.
+ * Returns { actions: [{ type: 'PARTIAL_SELL' | 'FULL_EXIT', lots, reason }], stateChanged }
+ */
+function evaluateManualRedBarStep(m, { spot, optLtp, fr, lastClosed5m, istMins }) {
+  const actions = [];
+  let changed = false;
+  if (!fr || !(fr.high > fr.low) || !(spot > 0)) return { actions, changed };
+
+  const H = fr.high - fr.low;
+  const side = m.side;
+
+  // 1. Check stepped target progression (1x, 2x, 3x, ...)
+  for (let k = m.maxStep + 1; k <= 12; k++) {
+    const lvl = targetLevel(fr, side, k);
+    const hit = side === 'LONG' ? spot >= lvl : spot <= lvl;
+    if (!hit) break;
+    m.maxStep = k;
+    changed = true;
+  }
+
+  // 2. Arm BE & lot-aware partial TP at +1x and +2x
+  if (m.maxStep >= 1 && !m.beArmed) {
+    m.beArmed = true;
+    changed = true;
+    if (m.initialLots >= 3 && !m.tp1Done && m.lots > 1) {
+      const sellLots = Math.min(m.lots - 1, Math.max(1, Math.floor(m.initialLots / 3)));
+      m.tp1Done = true;
+      actions.push({ type: 'PARTIAL_SELL', lots: sellLots, reason: 'TP_1X_PARTIAL', step: 1 });
+      return { actions, changed };
+    }
+  }
+
+  if (m.maxStep >= 2) {
+    const newFloor = targetLevel(fr, side, m.maxStep - 1);
+    if (m.spotFloor == null || (side === 'LONG' ? newFloor > m.spotFloor : newFloor < m.spotFloor)) {
+      m.spotFloor = newFloor;
+      changed = true;
+    }
+    if (!m.tp2Done && m.lots >= 2) {
+      const sellLots = m.initialLots === 2
+        ? 1
+        : Math.min(m.lots - 1, Math.max(1, Math.floor(m.initialLots / 3)));
+      if (sellLots > 0) {
+        m.tp2Done = true;
+        actions.push({ type: 'PARTIAL_SELL', lots: sellLots, reason: 'TP_2X_PARTIAL', step: 2 });
+        return { actions, changed };
+      }
+    }
+  }
+
+  // 3. Full Exit Checks (Trail Floor, BE Opt Lock, Option B 5m Red Bar SL, Intraday 15:20 EOD)
+  if (m.spotFloor != null) {
+    const hitFloor = side === 'LONG' ? spot <= m.spotFloor : spot >= m.spotFloor;
+    if (hitFloor) {
+      actions.push({ type: 'FULL_EXIT', lots: m.lots, reason: `TRAIL_${m.maxStep - 1}X_FLOOR` });
+      return { actions, changed };
+    }
+  }
+
+  if (m.beArmed && optLtp > 0 && m.entryOpt > 0 && optLtp <= m.entryOpt) {
+    actions.push({ type: 'FULL_EXIT', lots: m.lots, reason: 'BE_OPT_LOCK' });
+    return { actions, changed };
+  }
+
+  if (!m.beArmed && lastClosed5m && lastClosed5m.t > (m.lastSlBarTs || 0)) {
+    m.lastSlBarTs = lastClosed5m.t;
+    const edgeInvalid = m.useMidEntryGuard
+      ? (side === 'LONG' ? lastClosed5m.c < fr.low : lastClosed5m.c > fr.high)
+      : (side === 'LONG' ? lastClosed5m.c < m.fallbackSlSpot : lastClosed5m.c > m.fallbackSlSpot);
+    if (edgeInvalid) {
+      actions.push({ type: 'FULL_EXIT', lots: m.lots, reason: 'OPTION_B_5M_REDBAR_SL' });
+      return { actions, changed };
+    }
+  }
+
+  if (m.productType === 'INTRADAY' && istMins >= 920) {
+    actions.push({ type: 'FULL_EXIT', lots: m.lots, reason: 'INTRADAY_EOD_1520' });
+    return { actions, changed };
+  }
+
+  return { actions, changed };
+}
+
+async function fetchOptionLtp(dhan, pos) {
+  try {
+    if (typeof dhan.getMarketQuote === 'function') {
+      const q = await dhan.getMarketQuote({ [pos.exchangeSegment]: [Number(pos.securityId)] });
+      const node = q?.[pos.exchangeSegment]?.[String(pos.securityId)];
+      const lp = Number(node?.last_price || node?.ltp || 0);
+      if (lp > 0) return lp;
+    }
+  } catch (_) {}
+  return 0;
+}
+
+async function pollOnce(dhan, state) {
+  const clk = getIstClock();
+  state.lastPollIso = new Date().toISOString();
+  if (!clk.isOpen) return;
+
+  const ownedByBots = getBotOwnedSecurityIds();
+  const rawPositions = await dhan.getPositions();
+  const manualList = (Array.isArray(rawPositions) ? rawPositions : [])
+    .map(parseDhanOptionPosition)
+    .filter((p) => p && !ownedByBots.has(p.securityId));
+
+  const activeKeys = new Set(manualList.map((p) => p.key));
+
+  // Clear positions closed manually in Dhan
+  for (const k of Object.keys(state.managed)) {
+    if (!activeKeys.has(k)) {
+      const prev = state.managed[k];
+      await notify(`ℹ️ [${BOT_NAME}] ${prev.tradingSymbol} closed manually on Dhan — manager cleared.`);
+      delete state.managed[k];
+    }
+  }
+
+  if (manualList.length === 0) return;
+
+  // Cache spot + 5m Red Bar per symbol for this poll
+  const symCtx = {};
+  for (const sym of [...new Set(manualList.map((p) => p.sym))]) {
+    try {
+      const bars5m = completedBars(await fetchSymbolBars(sym, '5m', { dhan, count: 160 }), 5 * 60000);
+      const fr = RedBarTrend.firstRedBarOfSession(bars5m, clk.day, { dayMode: 'ist', barMs: 5 * 60000 });
+      const spot = (await getSpotLtp(dhan, sym)) || bars5m[bars5m.length - 1]?.c || 0;
+      symCtx[sym] = {
+        fr,
+        spot,
+        lastClosed5m: bars5m[bars5m.length - 1] || null,
+      };
+    } catch (e) {
+      console.error(`[${BOT_NAME}] Failed 5m context for ${sym}: ${e.message}`);
+    }
+  }
+
+  for (const p of manualList) {
+    const ctx = symCtx[p.sym];
+    if (!ctx || !ctx.fr || !(ctx.spot > 0)) continue;
+
+    let m = state.managed[p.key];
+    if (!m) {
+      const H = Math.max(1, ctx.fr.high - ctx.fr.low);
+      const mid = (ctx.fr.high + ctx.fr.low) / 2;
+      const useMidEntryGuard = p.side === 'LONG' ? ctx.spot >= mid : ctx.spot <= mid;
+      m = {
+        ...p,
+        initialLots: p.lots,
+        entrySpot: ctx.spot,
+        frHigh: ctx.fr.high,
+        frLow: ctx.fr.low,
+        useMidEntryGuard,
+        fallbackSlSpot: +(p.side === 'LONG' ? ctx.spot - 1.5 * H : ctx.spot + 1.5 * H).toFixed(2),
+        maxStep: 0,
+        beArmed: false,
+        tp1Done: false,
+        tp2Done: false,
+        spotFloor: null,
+        lastSlBarTs: ctx.lastClosed5m?.t || 0,
+        adoptedAt: new Date().toISOString(),
+      };
+      state.managed[p.key] = m;
+      const t1 = targetLevel(ctx.fr, p.side, 1);
+      const t2 = targetLevel(ctx.fr, p.side, 2);
+      const slTxt = useMidEntryGuard ? `5m close ${p.side === 'LONG' ? '<' : '>'} ${p.side === 'LONG' ? ctx.fr.low : ctx.fr.high}` : `5m close ${p.side === 'LONG' ? '<' : '>'} ${m.fallbackSlSpot}`;
+      await notify(
+        `🤝 [${BOT_NAME}] Adopted Manual ${p.tradingSymbol} (${p.lots} lot${p.lots > 1 ? 's' : ''}, ${p.productType})\n` +
+        `Entry Opt: ₹${p.entryOpt.toFixed(1)} | ${p.sym} Spot: ${ctx.spot.toFixed(1)}\n` +
+        `5m Red Bar: ${ctx.fr.low.toFixed(1)}–${ctx.fr.high.toFixed(1)} (H=${H.toFixed(1)})\n` +
+        `Targets: +1× ${t1} (BE) · +2× ${t2} (${p.lots >= 2 ? 'Partial+Trail' : 'Lock +1×'}) | Option B SL: ${slTxt}`
+      );
+    } else {
+      m.qty = p.qty;
+      m.lots = p.lots;
+      if (p.entryOpt > 0) m.entryOpt = p.entryOpt;
+    }
+
+    const optLtp = await fetchOptionLtp(dhan, p);
+    const prevStep = m.maxStep;
+    const { actions } = evaluateManualRedBarStep(m, {
+      spot: ctx.spot,
+      optLtp,
+      fr: ctx.fr,
+      lastClosed5m: ctx.lastClosed5m,
+      istMins: clk.mins,
+    });
+
+    if (m.maxStep > prevStep && actions.length === 0) {
+      await notify(
+        `🎯 [${BOT_NAME}] ${p.tradingSymbol} hit +${m.maxStep}× (${targetLevel(ctx.fr, p.side, m.maxStep)})!\n` +
+        `BE Armed: ${m.beArmed ? `₹${m.entryOpt.toFixed(1)}` : 'No'} | Spot Trail Floor: ${m.spotFloor || 'None'}`
+      );
+    }
+
+    for (const act of actions) {
+      const ord = await executeOptionSwingOrder(dhan, {
+        autoTrade: AUTO_TRADE,
+        securityId: p.securityId,
+        exchangeSegment: p.exchangeSegment,
+        txType: 'SELL',
+        lots: act.lots,
+        qtyPerLot: p.lotQty,
+        productType: p.productType,
+        tag: `MGR_${act.reason}`.slice(0, 12),
+      });
+      if (ord.placed) {
+        await notify(
+          `${act.type === 'FULL_EXIT' ? '🏁' : '💰'} [${BOT_NAME}] ${act.type} ${p.tradingSymbol} (${act.lots} lot${act.lots > 1 ? 's' : ''})\n` +
+          `Reason: ${act.reason} | ${p.sym} Spot: ${ctx.spot.toFixed(1)} | Opt Fill: ${ord.fillPrice ? `₹${ord.fillPrice}` : 'MARKET'} | Order: ${ord.orderId}`
+        );
+        if (act.type === 'FULL_EXIT') {
+          state.closedTrades.push({
+            tradingSymbol: p.tradingSymbol,
+            reason: act.reason,
+            maxStep: m.maxStep,
+            at: new Date().toISOString(),
+          });
+          if (state.closedTrades.length > 50) state.closedTrades = state.closedTrades.slice(-50);
+          delete state.managed[p.key];
+        } else {
+          m.lots = Math.max(1, m.lots - act.lots);
+        }
+      } else {
+        await notify(`⚠️ [${BOT_NAME}] SELL Failed for ${p.tradingSymbol} (${act.reason}): ${ord.reason || 'UNKNOWN'}`);
+      }
+    }
+  }
+}
+
+async function main() {
+  const state = loadJsonState(STATE_PATH, makeDefaultState);
+  if (!state.managed) state.managed = {};
+  if (!state.closedTrades) state.closedTrades = [];
+
+  if (OFFLINE) {
+    console.log(`[${BOT_NAME}] Offline ready (AUTO_TRADE=${AUTO_TRADE}, POLL_MS=${POLL_MS})`);
+    return;
+  }
+  if (!isDhanConfigured()) {
+    console.error(`[${BOT_NAME}] Dhan credentials missing — exiting.`);
+    process.exit(1);
+  }
+  const dhan = createDhanClient();
+  console.log(`[${BOT_NAME}] Online | AUTO_TRADE=${AUTO_TRADE} | Poll=${POLL_MS}ms | Option B + Lot-Aware 1x/2x/3x`);
+  await notify(`🤖 [${BOT_NAME}] Online — Watching Dhan manual NIFTY/SENSEX options (Option B SL + Lot-Aware 1×/2×/3× exits).`);
+
+  const tick = async () => {
+    try {
+      await pollOnce(dhan, state);
+      saveJsonState(STATE_PATH, state);
+    } catch (e) {
+      console.error(`[${BOT_NAME}] Poll error:`, e.message);
+    }
+  };
+  await tick();
+  if (!ONCE) setInterval(tick, POLL_MS);
+}
+
+if (require.main === module) {
+  main().catch((e) => {
+    console.error(`[${BOT_NAME}] Fatal:`, e);
+    process.exit(1);
+  });
+}
+
+module.exports = {
+  parseDhanOptionPosition,
+  targetLevel,
+  evaluateManualRedBarStep,
+};
