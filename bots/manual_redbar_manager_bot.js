@@ -113,6 +113,9 @@ function parseDhanOptionPosition(p) {
     lotQty,
     lots,
     entryOpt: Number(p.buyAvg || p.costPrice || 0),
+    liveOptLtp: (Number(p.buyAvg || p.costPrice || 0) > 0 && p.unrealizedProfit != null)
+      ? Math.max(0.05, +(Number(p.buyAvg || p.costPrice || 0) + Number(p.unrealizedProfit) / qty).toFixed(2))
+      : 0,
   };
 }
 
@@ -206,15 +209,35 @@ function evaluateManualRedBarStep(m, { spot, optLtp, fr, lastClosed5m, istMins }
 }
 
 async function fetchOptionLtp(dhan, pos) {
+  if (pos.liveOptLtp > 0) return pos.liveOptLtp;
   try {
-    if (typeof dhan.getMarketQuote === 'function') {
-      const q = await dhan.getMarketQuote({ [pos.exchangeSegment]: [Number(pos.securityId)] });
+    if (typeof dhan.getLtp === 'function') {
+      const q = await dhan.getLtp({ [pos.exchangeSegment]: [Number(pos.securityId)] });
       const node = q?.[pos.exchangeSegment]?.[String(pos.securityId)];
       const lp = Number(node?.last_price || node?.ltp || 0);
       if (lp > 0) return lp;
     }
   } catch (_) {}
   return 0;
+}
+
+const cachedBars5m = {};
+async function getCached5mAndSpot(dhan, sym, dayStr) {
+  const now = Date.now();
+  const c = cachedBars5m[sym];
+  const needBars = !c || c.day !== dayStr || now >= (c.nextBarAt || 0);
+  let bars5m = c?.bars5m || [];
+  let fr = (c && c.day === dayStr) ? c.fr : null;
+  if (needBars) {
+    bars5m = completedBars(await fetchSymbolBars(dhan, sym, '5m', 5), 5 * 60000);
+    if (!fr) fr = RedBarTrend.firstRedBarOfSession(bars5m, dayStr, { dayMode: 'ist', barMs: 5 * 60000 });
+    const lastT = bars5m[bars5m.length - 1]?.t || now;
+    cachedBars5m[sym] = { day: dayStr, bars5m, fr, nextBarAt: lastT + 2 * 5 * 60000 + 2000 };
+  }
+  let spot = 0;
+  try { spot = await getSpotLtp(dhan, sym); } catch (_) {}
+  if (!(spot > 0)) spot = bars5m[bars5m.length - 1]?.c || 0;
+  return { fr, spot, lastClosed5m: bars5m[bars5m.length - 1] || null };
 }
 
 async function pollOnce(dhan, state) {
@@ -241,18 +264,11 @@ async function pollOnce(dhan, state) {
 
   if (manualList.length === 0) return;
 
-  // Cache spot + 5m Red Bar per symbol for this poll
+  // Cache spot + 5m Red Bar per symbol for this poll (5m bars refreshed only on bar close)
   const symCtx = {};
   for (const sym of [...new Set(manualList.map((p) => p.sym))]) {
     try {
-      const bars5m = completedBars(await fetchSymbolBars(dhan, sym, '5m', 5), 5 * 60000);
-      const fr = RedBarTrend.firstRedBarOfSession(bars5m, clk.dateStr, { dayMode: 'ist', barMs: 5 * 60000 });
-      const spot = (await getSpotLtp(dhan, sym)) || bars5m[bars5m.length - 1]?.c || 0;
-      symCtx[sym] = {
-        fr,
-        spot,
-        lastClosed5m: bars5m[bars5m.length - 1] || null,
-      };
+      symCtx[sym] = await getCached5mAndSpot(dhan, sym, clk.dateStr);
     } catch (e) {
       console.error(`[${BOT_NAME}] Failed 5m context for ${sym}: ${e.message}`);
     }
