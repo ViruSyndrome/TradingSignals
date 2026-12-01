@@ -132,6 +132,17 @@ module.exports = {
       },
     },
     {
+      name: 'manual-binance-manager',
+      script: './bots/manual_binance_redbar_manager_bot.js',
+      cwd: '.',
+      env: {
+        NOTIFY_TELEGRAM: 'true',
+        MANUAL_BINANCE_SYMBOLS: 'BTCUSDT,XAUUSDT',
+        MANUAL_BINANCE_AUTO_TRADE: 'true',
+        MANUAL_BINANCE_POLL_MS: '15000',
+      },
+    },
+    {
       name: 'ai-renko-sensex-live',
       script: './bots/ai_renko_supertrend_bot.js',
       cwd: '.',
