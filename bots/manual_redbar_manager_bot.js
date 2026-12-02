@@ -284,17 +284,30 @@ async function getCached5mAndSpot(dhan, sym, dayStr) {
   const c = cachedBars5m[sym];
   const needBars = !c || c.day !== dayStr || now >= (c.nextBarAt || 0);
   let bars5m = c?.bars5m || [];
-  let fr = (c && c.day === dayStr) ? c.fr : null;
+  let fr = (c && c.day === dayStr && !c.isFallbackFr) ? c.fr : null;
+  let isFallbackFr = false;
   if (needBars) {
     bars5m = completedBars(await fetchSymbolBars(dhan, sym, '5m', 5), 5 * 60000);
     if (!fr) fr = RedBarTrend.firstRedBarOfSession(bars5m, dayStr, { dayMode: 'ist', barMs: 5 * 60000 });
+    if (!fr) {
+      const days = [...new Set(bars5m.map((b) => RedBarTrend.dayKey(b.t, 'ist')))].sort();
+      const prevDay = days.filter((d) => d < dayStr).pop();
+      if (prevDay) {
+        fr = RedBarTrend.firstRedBarOfSession(bars5m, prevDay, { dayMode: 'ist', barMs: 5 * 60000 });
+        isFallbackFr = Boolean(fr);
+      }
+    }
     const lastT = bars5m[bars5m.length - 1]?.t || now;
-    cachedBars5m[sym] = { day: dayStr, bars5m, fr, nextBarAt: lastT + 2 * 5 * 60000 + 2000 };
+    const next5mClose = Math.floor(now / 300000) * 300000 + 302000;
+    const nextBarAt = isFallbackFr ? next5mClose : (lastT + 2 * 5 * 60000 + 2000);
+    cachedBars5m[sym] = { day: dayStr, bars5m, fr, isFallbackFr, nextBarAt };
+  } else {
+    isFallbackFr = Boolean(c?.isFallbackFr);
   }
   let spot = 0;
   try { spot = await getSpotLtp(dhan, sym); } catch (_) {}
   if (!(spot > 0)) spot = bars5m[bars5m.length - 1]?.c || 0;
-  return { fr, spot, lastClosed5m: bars5m[bars5m.length - 1] || null };
+  return { fr, isFallbackFr, spot, lastClosed5m: bars5m[bars5m.length - 1] || null };
 }
 
 async function pollOnce(dhan, state) {
@@ -347,6 +360,7 @@ async function pollOnce(dhan, state) {
         slGridN,
         frHigh: ctx.fr.high,
         frLow: ctx.fr.low,
+        isFallbackFr: Boolean(ctx.isFallbackFr),
         startStep: 0,
         maxStep: 0,
         beArmed: false,
@@ -363,7 +377,7 @@ async function pollOnce(dhan, state) {
       await notify(
         `🤝 Adopted Manual ${p.tradingSymbol} (${p.lots} lot${p.lots > 1 ? 's' : ''}, ${p.productType})\n` +
         `Entry Opt: ₹${p.entryOpt.toFixed(1)} | ${p.sym} Spot: ${ctx.spot.toFixed(1)}\n` +
-        `5m Red Bar: ${ctx.fr.low.toFixed(1)}–${ctx.fr.high.toFixed(1)} (H=${H.toFixed(1)})\n` +
+        `5m Red Bar: ${ctx.fr.low.toFixed(1)}–${ctx.fr.high.toFixed(1)} (H=${H.toFixed(1)})${ctx.isFallbackFr ? ' [Prior Session — awaiting today 5m Red]' : ''}\n` +
         `Next: +1× ${t1} (BE) · +2× ${t2} (${p.lots >= 2 ? 'Partial+Trail' : 'Lock'})\n` +
         `Option B SL: ${slTxt}`
       );
@@ -371,10 +385,13 @@ async function pollOnce(dhan, state) {
     } else {
       m.qty = p.qty;
       m.lots = p.lots;
-      if (m.baseGridN == null) {
+      if ((m.isFallbackFr && !ctx.isFallbackFr && !m.beArmed && m.maxStep === 0) || m.baseGridN == null) {
         const { baseGridN, slGridN } = computeRelativeGrid(ctx.fr, m.side, m.entrySpot || ctx.spot);
         m.baseGridN = baseGridN;
         m.slGridN = slGridN;
+        m.frHigh = ctx.fr.high;
+        m.frLow = ctx.fr.low;
+        m.isFallbackFr = Boolean(ctx.isFallbackFr);
       }
     }
 
