@@ -226,8 +226,8 @@ async function getSymbolContext(symbol) {
   const now = Date.now();
   const c = klineCache[symbol];
   if (!c || now >= c.nextRefreshAt) {
-    const bars30 = completedBars(await fetchFapiKlines(symbol, '30m', 120), 30 * 60000);
-    const bars5 = completedBars(await fetchFapiKlines(symbol, '5m', 60), 5 * 60000);
+    const bars30 = completedBars(await fetchFapiKlines(symbol, '30m', 120), '30m');
+    const bars5 = completedBars(await fetchFapiKlines(symbol, '5m', 60), '5m');
     const last30 = bars30[bars30.length - 1];
     const nyDay = last30 ? RedBarTrend.dayKey(last30.t, 'ny') : RedBarTrend.dayKey(now, 'ny');
     let fr = RedBarTrend.firstRedBarOfSession(bars30, nyDay, { ...RED_CFG, asOfTs: now });

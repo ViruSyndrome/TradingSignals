@@ -151,7 +151,7 @@ function tfToMinutes(tf) {
 
 /** Keep only bars whose candle close timestamp <= now - graceMs (prevents repainting). */
 function completedBars(bars, tf, nowMs = Date.now()) {
-  const barMs = tfToMinutes(tf) * 60000;
+  const barMs = typeof tf === 'number' && tf > 0 ? tf : tfToMinutes(tf) * 60000;
   return bars.filter((b) => b.t + barMs <= nowMs - 2000);
 }
 

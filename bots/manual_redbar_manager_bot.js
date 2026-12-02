@@ -287,7 +287,7 @@ async function getCached5mAndSpot(dhan, sym, dayStr) {
   let fr = (c && c.day === dayStr && !c.isFallbackFr) ? c.fr : null;
   let isFallbackFr = false;
   if (needBars) {
-    bars5m = completedBars(await fetchSymbolBars(dhan, sym, '5m', 5), 5 * 60000);
+    bars5m = completedBars(await fetchSymbolBars(dhan, sym, '5m', 5), '5m');
     if (!fr) fr = RedBarTrend.firstRedBarOfSession(bars5m, dayStr, { dayMode: 'ist', barMs: 5 * 60000 });
     if (!fr) {
       const days = [...new Set(bars5m.map((b) => RedBarTrend.dayKey(b.t, 'ist')))].sort();
