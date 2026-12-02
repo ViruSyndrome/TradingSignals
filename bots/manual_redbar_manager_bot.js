@@ -284,30 +284,19 @@ async function getCached5mAndSpot(dhan, sym, dayStr) {
   const c = cachedBars5m[sym];
   const needBars = !c || c.day !== dayStr || now >= (c.nextBarAt || 0);
   let bars5m = c?.bars5m || [];
-  let fr = (c && c.day === dayStr && !c.isFallbackFr) ? c.fr : null;
-  let isFallbackFr = false;
+  let fr = (c && c.day === dayStr) ? c.fr : null;
   if (needBars) {
     bars5m = completedBars(await fetchSymbolBars(dhan, sym, '5m', 5), '5m');
     if (!fr) fr = RedBarTrend.firstRedBarOfSession(bars5m, dayStr, { dayMode: 'ist', barMs: 5 * 60000 });
-    if (!fr) {
-      const days = [...new Set(bars5m.map((b) => RedBarTrend.dayKey(b.t, 'ist')))].sort();
-      const prevDay = days.filter((d) => d < dayStr).pop();
-      if (prevDay) {
-        fr = RedBarTrend.firstRedBarOfSession(bars5m, prevDay, { dayMode: 'ist', barMs: 5 * 60000 });
-        isFallbackFr = Boolean(fr);
-      }
-    }
     const lastT = bars5m[bars5m.length - 1]?.t || now;
     const next5mClose = Math.floor(now / 300000) * 300000 + 302000;
-    const nextBarAt = isFallbackFr ? next5mClose : (lastT + 2 * 5 * 60000 + 2000);
-    cachedBars5m[sym] = { day: dayStr, bars5m, fr, isFallbackFr, nextBarAt };
-  } else {
-    isFallbackFr = Boolean(c?.isFallbackFr);
+    const nextBarAt = !fr ? next5mClose : (lastT + 2 * 5 * 60000 + 2000);
+    cachedBars5m[sym] = { day: dayStr, bars5m, fr, nextBarAt };
   }
   let spot = 0;
   try { spot = await getSpotLtp(dhan, sym); } catch (_) {}
   if (!(spot > 0)) spot = bars5m[bars5m.length - 1]?.c || 0;
-  return { fr, isFallbackFr, spot, lastClosed5m: bars5m[bars5m.length - 1] || null };
+  return { fr, spot, lastClosed5m: bars5m[bars5m.length - 1] || null };
 }
 
 async function pollOnce(dhan, state) {
