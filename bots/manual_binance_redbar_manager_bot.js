@@ -28,7 +28,7 @@ const { createNotifier, loadJsonState, saveJsonState, completedBars } = require(
 const BOT_NAME = 'MANUAL_BINANCE_MGR';
 const STATE_PATH = path.join(__dirname, 'state_manual_binance_mgr.json');
 const BTC_BOT_STATE = path.join(__dirname, 'state_ha_cci_btc.json');
-const SYMBOLS = String(process.env.MANUAL_BINANCE_SYMBOLS || 'BTCUSDT,XAUUSDT')
+const SYMBOLS = String(process.env.MANUAL_BINANCE_SYMBOLS || 'BTCUSDT,XAUUSDT,CLUSDT,NATGASUSDT')
   .split(',')
   .map((s) => s.trim().toUpperCase())
   .filter(Boolean);

@@ -739,6 +739,14 @@ const RangeEmaUI = {
             asOfTs: nowTs,
             barMs: firstRedBarMs,
           });
+          if (!firstRed1h && readCfg.dayMode === 'ny') {
+            const prevNyDay = RedBarTrend.dayKey(lastT - 86400000, 'ny');
+            firstRed1h = RedBarTrend.firstRedBarOfSession(bars1h, prevNyDay, {
+              ...readCfg,
+              asOfTs: nowTs,
+              barMs: firstRedBarMs,
+            });
+          }
         }
         // Wait for first closed 15m red bar on NIFTY (never silently revert to 5m first-red).
         if (!firstRed1h && isIndIdxId && firstRedTf !== '15m' && bars5m && bars5m.length >= 24) {
