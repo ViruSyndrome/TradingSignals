@@ -151,3 +151,23 @@ We upgraded the validator with two additional modes:
 - **v6.16:** Moonshot **4H CONFIRM/WAIT** (EMA/breakout retest; no chase); Watch vs Holdings clarified.
 - **v6.17:** **5m Scalper** re-enabled (CONFIRM/WAIT, config knobs); CLI `--scalps`; moonshot CLI defaults to **4h**; visual BT engine by timeframe.
 - **v6.18:** Moonshots **no longer auto-star** into Watch; Holdings **multi-lot** editable Binance entry (price + datetime); **I followed this** suggestion ledger (wins/losses); logo fetch script + multi-CDN fallbacks; weekly Action runs moonshot/scalp **research** logs without rewriting winners.
+
+---
+
+## Dec 1–2, 2026 — Manual Trade Takeover Bots & Strategy Research
+
+### Live Infrastructure Updates
+- **`manual-redbar-manager` (Dhan NIFTY/SENSEX Options):** Option B SL (`5m` candle close past adverse Red Bar grid line) + Lot-Aware Mode C exits (`1 lot`: `+1×` Opt BE, `+2×+` Spot Trail `1×` behind; `2+ lots`: partial booking + trail) + `15:20 IST` MIS squareoff.
+- **`manual-binance-manager` (Binance USD-M Perps — `BTCUSDT`, `XAUUSDT`, `CLUSDT`, `NATGASUSDT`):** `30m` First Red Bar (`16:00–17:00 ET` mark reset, `< 0.10%` micro-doji guard) + Option B `5m` SL + Mode C exits (`+1×` `BE_FEE_LOCK` at `±0.12%`, `+2×` `50%` partial + `+1×` trail, `+3×+` ratchet). Subtracts `ha-cci-btc-trader` slice on `BTCUSDT`.
+- **Key Bug Fixes Deployed:**
+  - `gridLine` + `computeRelativeGrid`: Snaps `+1×/+2×/+3×` and Option B SL to exact Red Bar chart lines relative to entry, enforcing `>= max(0.35×H, 0.25%)` on Binance so tight Red Bars (e.g. `XAUUSDT`) never arm `BE_FEE_LOCK` below `+0.12%` and instant-exit.
+  - `completedBars` (`js/futures_bot_runtime.js`): Fixed `tfToMinutes(number)` fallback that treated `5m` (`300000ms`) as `15m`, eliminating 15-minute stale-bar SL triggers.
+  - **TrendRunner UI (`js/config.js`, `js/range_ema_ui.js`):** Added `CRUDE` (`CLUSDT`) & `NATGAS` (`NATGASUSDT`) tabs and synced `dayMode: 'ny'` prior-NY-day fallback so UI `30m` Red Bar lines match `manual-binance-manager`.
+
+### Backtest: 5m `SuperTrend(10,3)` + `EMA 30` Clean-Gap + Wait-Zone + `30m` Red Bar Mode C (`scripts/backtest_st_ema30_redbar.js`, ~13.9 days)
+- **`XAUUSDT`:** 97 trades | **40.2% WR** | **-1.37%** (`-$6.83` on `$500`) | **PF 0.93** | MaxDD 4.38%
+- **`BTCUSDT`:** 152 trades | **30.9% WR** | **-11.56%** (`-$57.80` on `$500`) | **PF 0.76** | MaxDD 15.04%
+- **`NATGASUSDT`:** 159 trades | **28.3% WR** | **-14.76%** (`-$73.79` on `$500`) | **PF 0.59** | MaxDD 15.12%
+- **`CLUSDT`:** 145 trades | **26.9% WR** | **-17.41%** (`-$87.04` on `$500`) | **PF 0.48** | MaxDD 17.41%
+- **Finding:** Mechanical re-entry on every `EMA 30` touch-and-leave overtrades during choppy sessions (`7–11` trades/day, `50–92` Option B SL hits). Needs tighter filtering (`1m` confirmation, max 1 entry per flip leg, active-session / Vol-Band gating) before enabling entry Telegram alerts.
+- **Scheduled Audit:** Saturday **Dec 5, 2026 (10:00–10:45 AM IST)** full go/no-go review across all live & paper bots.
