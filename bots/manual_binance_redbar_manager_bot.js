@@ -107,14 +107,15 @@ function gridLine(fr, n) {
 
 function computeRelativeGrid(fr, side, entryPx) {
   const H = Math.max(1e-4, fr.high - fr.low);
+  const minTargetDist = Math.max(0.35 * H, entryPx * 0.0025);
   let baseGridN = side === 'LONG' ? 2 : -1;
   if (side === 'LONG') {
-    const minT = entryPx + 0.35 * H;
+    const minT = entryPx + minTargetDist;
     for (let n = -20; n <= 30; n++) {
       if (gridLine(fr, n) >= minT) { baseGridN = n; break; }
     }
   } else {
-    const maxT = entryPx - 0.35 * H;
+    const maxT = entryPx - minTargetDist;
     for (let n = 30; n >= -20; n--) {
       if (gridLine(fr, n) <= maxT) { baseGridN = n; break; }
     }
@@ -169,9 +170,15 @@ function evaluateBinanceRedBarStep(m, { price, fr, lastClosed5m, minQty = 0.001,
   }
 
   const stepsGained = m.maxStep - (m.startStep || 0);
-  if (stepsGained >= 1 && !m.beArmed) {
-    m.beArmed = true;
-    changed = true;
+  let justArmedBe = false;
+  if (stepsGained >= 1 && !m.beArmed && m.entryPrice > 0) {
+    const bePrice = side === 'LONG' ? m.entryPrice * 1.0012 : m.entryPrice * 0.9988;
+    const pastBe = side === 'LONG' ? price > bePrice : price < bePrice;
+    if (pastBe) {
+      m.beArmed = true;
+      justArmedBe = true;
+      changed = true;
+    }
   }
 
   if (stepsGained >= 2) {
@@ -199,7 +206,7 @@ function evaluateBinanceRedBarStep(m, { price, fr, lastClosed5m, minQty = 0.001,
     }
   }
 
-  if (m.beArmed && m.entryPrice > 0) {
+  if (m.beArmed && !justArmedBe && m.entryPrice > 0) {
     const bePrice = side === 'LONG' ? m.entryPrice * 1.0012 : m.entryPrice * 0.9988;
     const hitBe = side === 'LONG' ? price <= bePrice : price >= bePrice;
     if (hitBe) {
