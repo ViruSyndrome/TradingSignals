@@ -108,29 +108,30 @@ function gridLine(fr, n) {
 function computeRelativeGrid(fr, side, entryPx) {
   const H = Math.max(1e-4, fr.high - fr.low);
   const minTargetDist = Math.max(0.35 * H, entryPx * 0.0025);
-  let baseGridN = side === 'LONG' ? 2 : -1;
+  let baseGridN;
   if (side === 'LONG') {
     const minT = entryPx + minTargetDist;
-    for (let n = -20; n <= 30; n++) {
-      if (gridLine(fr, n) >= minT) { baseGridN = n; break; }
-    }
+    baseGridN = minT <= fr.low
+      ? Math.ceil((minT - fr.low) / H)
+      : Math.max(1, Math.ceil((minT - fr.high) / H) + 1);
   } else {
     const maxT = entryPx - minTargetDist;
-    for (let n = 30; n >= -20; n--) {
-      if (gridLine(fr, n) <= maxT) { baseGridN = n; break; }
-    }
+    baseGridN = maxT >= fr.high
+      ? Math.floor((maxT - fr.high) / H) + 1
+      : Math.min(0, Math.floor((maxT - fr.low) / H));
   }
-  let slGridN = side === 'LONG' ? 0 : 1;
+
+  let slGridN;
   if (side === 'LONG') {
     const maxSl = entryPx - 0.25 * H;
-    for (let n = 30; n >= -20; n--) {
-      if (gridLine(fr, n) <= maxSl) { slGridN = n; break; }
-    }
+    slGridN = maxSl >= fr.high
+      ? Math.floor((maxSl - fr.high) / H) + 1
+      : Math.min(0, Math.floor((maxSl - fr.low) / H));
   } else {
     const minSl = entryPx + 0.25 * H;
-    for (let n = -20; n <= 30; n++) {
-      if (gridLine(fr, n) >= minSl) { slGridN = n; break; }
-    }
+    slGridN = minSl <= fr.low
+      ? Math.ceil((minSl - fr.low) / H)
+      : Math.max(1, Math.ceil((minSl - fr.high) / H) + 1);
   }
   return { baseGridN, slGridN };
 }
