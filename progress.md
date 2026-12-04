@@ -183,6 +183,9 @@ We upgraded the validator with two additional modes:
 - **Patrick Nill (`patrick_swing_engine.js`) Audit:**
   - **3-Year NIFTY (`1h`):** `ALL` = 35 trades · 34.3% WR · `+₹6,026` (`PF 1.05`, MaxDD `₹44,226`); `CONFIRMED_BREAKOUT` = 14 trades · `+₹10,271` (`PF 1.20`). Fixed `patrick-nifty-paper` (`PATRICK_VOL_FILTER=false`, `PATRICK_AUTO_TRADE=false`) after discovering `IDX_I/13` zero-volume blocked all signals.
   - **156-Day Binance (`15m`/`30m`):** `BTCUSDT` best `-2.57%` (`PF 0.90`), `XAUUSDT` best `-1.23%` (`PF 0.92`) — no edge on 24h Binance.
+- **3-Year Walk-Forward & `5m` Exit Validation (`scripts/research_nifty_walkforward.js`):**
+  - **1h Walk-Forward (First 2Y IS vs Unseen Last 1Y OOS, SL-first worst-case):** `40/18/T2/C80` (`+40p→+18p` Lock, `2× ATR` Trail, `-80p` Cap) scored **IS `PF 1.73` (`+₹57,841`, MaxDD `₹31,387`)** and **OOS `PF 8.81` (`+₹105,293`, MaxDD `₹6,118`)** → **`+₹163,134` combined on `1` lot**.
+  - **5m `SWEETSPOT` Exits (83d, after `₹200`/trade):** **`ModeC_Current` (`+₹23,193`, `PF 2.02`, MaxDD `₹12,292`)** crushed `Fixed_2x_TP` (`+₹8,085`, `PF 1.36`) and `FastLock_HalfStep` (`+₹1,757`, `PF 1.12`) — confirming `manual-redbar-manager` stays on `Mode C`.
 - **156-Day Binance (`BTCUSDT` & `XAUUSDT` `15m`, `15,000` bars, `0.09%` RT fees):**
   - All 5 mechanical `15m` ST-flip exit plans lost (`PF 0.38–0.64`) due to `121–325` trades in 15m chop.
   - **Inference:** Keep **`manual-binance-manager`** for exits (which made `+$46.29` gross Dec 1–4 with discretionary entries) and **never** automate `15m` ST flips on Binance; cut trade frequency to `2–4`/day at `20×–25×`. On NIFTY, **`ST(10,3) + EMA 30 Slope + 0.4–1.8× ATR` + `Mode B` fast lock** is the clear structural winner.
