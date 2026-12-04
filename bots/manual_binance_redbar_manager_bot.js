@@ -28,7 +28,8 @@ const { createNotifier, loadJsonState, saveJsonState, completedBars } = require(
 const BOT_NAME = 'MANUAL_BINANCE_MGR';
 const STATE_PATH = path.join(__dirname, 'state_manual_binance_mgr.json');
 const BTC_BOT_STATE = path.join(__dirname, 'state_ha_cci_btc.json');
-const SYMBOLS = String(process.env.MANUAL_BINANCE_SYMBOLS || 'BTCUSDT,XAUUSDT,CLUSDT,NATGASUSDT')
+const ETH_BOT_STATE = path.join(__dirname, 'state_ai_renko_ethusdt.json');
+const SYMBOLS = String(process.env.MANUAL_BINANCE_SYMBOLS || 'BTCUSDT,XAUUSDT,CLUSDT,NATGASUSDT,ETHUSDT')
   .split(',')
   .map((s) => s.trim().toUpperCase())
   .filter(Boolean);
@@ -82,10 +83,11 @@ function fetchFapiKlines(symbol, interval, limit = 150) {
 }
 
 function getBotOwnedBinanceSlice(symbol) {
-  if (symbol !== 'BTCUSDT') return { side: null, qty: 0 };
+  const stateFile = symbol === 'BTCUSDT' ? BTC_BOT_STATE : symbol === 'ETHUSDT' ? ETH_BOT_STATE : null;
+  if (!stateFile) return { side: null, qty: 0 };
   try {
-    if (!fs.existsSync(BTC_BOT_STATE)) return { side: null, qty: 0 };
-    const raw = JSON.parse(fs.readFileSync(BTC_BOT_STATE, 'utf8'));
+    if (!fs.existsSync(stateFile)) return { side: null, qty: 0 };
+    const raw = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
     const lp = raw?.livePos;
     if (lp && lp.liveOrderPlaced && Number(lp.qty) > 0) {
       return { side: lp.side, qty: Number(lp.qty) };
