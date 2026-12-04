@@ -171,3 +171,14 @@ We upgraded the validator with two additional modes:
 - **`CLUSDT`:** 145 trades | **26.9% WR** | **-17.41%** (`-$87.04` on `$500`) | **PF 0.48** | MaxDD 17.41%
 - **Finding:** Mechanical re-entry on every `EMA 30` touch-and-leave overtrades during choppy sessions (`7–11` trades/day, `50–92` Option B SL hits). Needs tighter filtering (`1m` confirmation, max 1 entry per flip leg, active-session / Vol-Band gating) before enabling entry Telegram alerts.
 - **Scheduled Audit:** Saturday **Dec 5, 2026 (10:00–10:45 AM IST)** full go/no-go review across all live & paper bots.
+
+### Dec 4, 2026 — 3-Year NIFTY & 156-Day Binance Multi-Exit Research (`scripts/research_2yr_all.js`)
+- **3-Year NIFTY (`^NSEI` `1h`, 1,080 days, `5,085` bars, `0.5Δ` + `₹450` friction + `₹220/d` theta):**
+  - `Mode A`: 156 trades · 37.8% WR · `-₹30,951` (PF `0.96`, MaxDD `₹303,174`)
+  - `Mode C`: 140 trades · 49.3% WR · `+₹9,816` (PF `1.03`, MaxDD `₹144,776`)
+  - `Hybrid_B_Trail`: 136 trades · 53.7% WR · `+₹60,077` (PF `1.24`, MaxDD `₹90,046`)
+  - `Mode B`: 146 trades · 58.9% WR · `+₹111,350` (PF `1.34`, MaxDD `₹151,533`)
+  - **`ST10_EMA30_Hybrid` (`ST(10,3)` + `EMA 30` Slope + `0.4–1.8 ATR` + `Mode B` Lock + `3× ATR` Trail):** **88 trades · 56.8% WR · `+₹85,658` · `PF 1.67` (Best) · `MaxDD ₹35,052` (Lowest — 4.3× smaller than Mode B/C)**
+- **156-Day Binance (`BTCUSDT` & `XAUUSDT` `15m`, `15,000` bars, `0.09%` RT fees):**
+  - All 5 mechanical `15m` ST-flip exit plans lost (`PF 0.38–0.64`) due to `121–325` trades in 15m chop.
+  - **Inference:** Keep **`manual-binance-manager`** for exits (which made `+$46.29` gross Dec 1–4 with discretionary entries) and **never** automate `15m` ST flips on Binance; cut trade frequency to `2–4`/day at `20×–25×`. On NIFTY, **`ST(10,3) + EMA 30 Slope + 0.4–1.8× ATR` + `Mode B` fast lock** is the clear structural winner.
