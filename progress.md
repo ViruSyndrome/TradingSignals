@@ -186,6 +186,13 @@ We upgraded the validator with two additional modes:
 - **3-Year Walk-Forward & `5m` Exit Validation (`scripts/research_nifty_walkforward.js`):**
   - **1h Walk-Forward (First 2Y IS vs Unseen Last 1Y OOS, SL-first worst-case):** `40/18/T2/C80` (`+40p→+18p` Lock, `2× ATR` Trail, `-80p` Cap) scored **IS `PF 1.73` (`+₹57,841`, MaxDD `₹31,387`)** and **OOS `PF 8.81` (`+₹105,293`, MaxDD `₹6,118`)** → **`+₹163,134` combined on `1` lot**.
   - **5m `SWEETSPOT` Exits (83d, after `₹200`/trade):** **`ModeC_Current` (`+₹23,193`, `PF 2.02`, MaxDD `₹12,292`)** crushed `Fixed_2x_TP` (`+₹8,085`, `PF 1.36`) and `FastLock_HalfStep` (`+₹1,757`, `PF 1.12`) — confirming `manual-redbar-manager` stays on `Mode C`.
+- **1-Year (`358–367d`) Binance `1h` & `4h` Swing Research (`scripts/research_binance_1h_4h.js`, `0.09%` RT fees):**
+  - **`XAUUSDT 1h` `ST(10,3) + EMA 30 Slope + 0.4–1.8 ATR`:** **116 trades · 48.3% WR · `+41.45%` unlevered · `PF 1.84` · `MaxDD 11.18%`**.
+  - **`4h AI Renko (14,6)` `Mode B` (`+1.5% → +0.5%` lock):**
+    - `BTCUSDT 4h`: 11 trades · **90.9% WR** · **`+25.05%`** · `PF 8.19` · `MaxDD 3.48%`
+    - `XAUUSDT 4h`: 16 trades · **87.5% WR** · **`+29.56%`** · `PF 5.08` · `MaxDD 4.27%`
+    - `ETHUSDT 4h`: 13 trades · **84.6% WR** · **`+29.05%`** · `PF 2.17` · `MaxDD 23.60%`
+  - Froze `ha-cci-btc-trader` & `ai-renko-eth-trader` to paper-only (`AUTO_TRADE=false`) and launched 6 Dhan paper/signal bots (`sweetspot-nifty-paper`, `ai-renko-nifty-paper`, `ai-renko-sensex-live`, `patrick-nifty-paper`, `redbar-trade1-paper`, `ha-cci-dhan-paper`, `nov6-nifty-track1`, `redbar-advanced-paper`).
 - **156-Day Binance (`BTCUSDT` & `XAUUSDT` `15m`, `15,000` bars, `0.09%` RT fees):**
   - All 5 mechanical `15m` ST-flip exit plans lost (`PF 0.38–0.64`) due to `121–325` trades in 15m chop.
   - **Inference:** Keep **`manual-binance-manager`** for exits (which made `+$46.29` gross Dec 1–4 with discretionary entries) and **never** automate `15m` ST flips on Binance; cut trade frequency to `2–4`/day at `20×–25×`. On NIFTY, **`ST(10,3) + EMA 30 Slope + 0.4–1.8× ATR` + `Mode B` fast lock** is the clear structural winner.
