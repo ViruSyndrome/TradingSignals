@@ -222,5 +222,24 @@ module.exports = {
         TRADE_ENABLED: 'false',
       },
     },
+    {
+      name: 'xau-1h-st-paper',
+      script: './bots/xau_1h_st_paper_bot.js',
+      cwd: '.',
+      env: {
+        XAU_1H_POLL_MS: '63000',
+        NOTIFY_TELEGRAM: 'true',
+      },
+    },
+    {
+      name: 'binance-4h-airenko-paper',
+      script: './bots/binance_4h_airenko_paper_bot.js',
+      cwd: '.',
+      env: {
+        BINANCE_4H_SYMBOLS: 'BTCUSDT,XAUUSDT,ETHUSDT',
+        BINANCE_4H_POLL_MS: '71000',
+        NOTIFY_TELEGRAM: 'true',
+      },
+    },
   ],
 };
