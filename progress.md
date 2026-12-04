@@ -178,7 +178,11 @@ We upgraded the validator with two additional modes:
   - `Mode C`: 140 trades · 49.3% WR · `+₹9,816` (PF `1.03`, MaxDD `₹144,776`)
   - `Hybrid_B_Trail`: 136 trades · 53.7% WR · `+₹60,077` (PF `1.24`, MaxDD `₹90,046`)
   - `Mode B`: 146 trades · 58.9% WR · `+₹111,350` (PF `1.34`, MaxDD `₹151,533`)
-  - **`ST10_EMA30_Hybrid` (`ST(10,3)` + `EMA 30` Slope + `0.4–1.8 ATR` + `Mode B` Lock + `3× ATR` Trail):** **88 trades · 56.8% WR · `+₹85,658` · `PF 1.67` (Best) · `MaxDD ₹35,052` (Lowest — 4.3× smaller than Mode B/C)**
+  - **`ST10_EMA30_Hybrid` (`ST(10,3)` + `EMA 30` Slope + `0.4–1.8 ATR` + `Mode B` Lock + `3× ATR` Trail):** **88 trades · 56.8% WR · `+₹85,658` · `PF 1.67` · `MaxDD ₹35,052`**
+  - **Tuned #1 Grid Winner (`scripts/research_nifty_grid_and_losses.js`, `+50p→+20p` Lock + `2.5× ATR` Trail + `-100p` Cap):** **88 trades · 46.6% WR · `+₹107,594` (`PF 1.90`, `MaxDD ₹45,522`)** — `8×` better than `Mode C` (`+₹13,395`, `PF 1.07`). Loss audit showed **63% (`24/38`) of losing trades went `+20p+` green first** (avg MFE `+50.4p`).
+- **Patrick Nill (`patrick_swing_engine.js`) Audit:**
+  - **3-Year NIFTY (`1h`):** `ALL` = 35 trades · 34.3% WR · `+₹6,026` (`PF 1.05`, MaxDD `₹44,226`); `CONFIRMED_BREAKOUT` = 14 trades · `+₹10,271` (`PF 1.20`). Fixed `patrick-nifty-paper` (`PATRICK_VOL_FILTER=false`, `PATRICK_AUTO_TRADE=false`) after discovering `IDX_I/13` zero-volume blocked all signals.
+  - **156-Day Binance (`15m`/`30m`):** `BTCUSDT` best `-2.57%` (`PF 0.90`), `XAUUSDT` best `-1.23%` (`PF 0.92`) — no edge on 24h Binance.
 - **156-Day Binance (`BTCUSDT` & `XAUUSDT` `15m`, `15,000` bars, `0.09%` RT fees):**
   - All 5 mechanical `15m` ST-flip exit plans lost (`PF 0.38–0.64`) due to `121–325` trades in 15m chop.
   - **Inference:** Keep **`manual-binance-manager`** for exits (which made `+$46.29` gross Dec 1–4 with discretionary entries) and **never** automate `15m` ST flips on Binance; cut trade frequency to `2–4`/day at `20×–25×`. On NIFTY, **`ST(10,3) + EMA 30 Slope + 0.4–1.8× ATR` + `Mode B` fast lock** is the clear structural winner.
