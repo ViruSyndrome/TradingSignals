@@ -39,7 +39,7 @@ module.exports = {
         PATRICK_STRIKE_MODE: 'atm',
         PATRICK_CAPITAL_RS: '37790',
         PATRICK_AUTO_TRADE: 'false',
-        NOTIFY_TELEGRAM: 'false',
+        NOTIFY_TELEGRAM: 'true',
         PATRICK_POLL_MS: '61000',
       },
     },
@@ -85,7 +85,7 @@ module.exports = {
         AI_RENKO_PATRICK_RESERVE_RS: '0',
         AI_RENKO_TG_MODE_C_ONLY: 'true',
         AI_RENKO_AUTO_TRADE: 'false',
-        NOTIFY_TELEGRAM: 'false',
+        NOTIFY_TELEGRAM: 'true',
         AI_RENKO_EXIT_ON_REDBAR: 'false',
         AI_RENKO_POLL_MS: '67000',
         AI_RENKO_INTRABAR_POLL_MS: '15000',
@@ -193,7 +193,7 @@ module.exports = {
       env: {
         SWEETSPOT_LOTS: '1',
         SWEETSPOT_POLL_MS: '59000',
-        NOTIFY_TELEGRAM: 'false',
+        NOTIFY_TELEGRAM: 'true',
       },
     },
     {
@@ -203,7 +203,7 @@ module.exports = {
       env: {
         TRADE1_AUTO_TRADE: 'false',
         TRADE1_RR: '3.0',
-        NOTIFY_TELEGRAM: 'false',
+        NOTIFY_TELEGRAM: 'true',
       },
     },
   ],
