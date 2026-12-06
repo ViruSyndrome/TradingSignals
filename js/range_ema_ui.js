@@ -5435,16 +5435,19 @@ const RangeEmaUI = {
     if (savedXMin != null) savedXMin = Math.max(0, Math.round(savedXMin));
     if (savedXMax != null) savedXMax = Math.min(maxTotalX, Math.round(savedXMax));
 
+    const visBarSpan = Math.max(0.0001, Math.max(...bars.slice(savedXMin ?? 0, (savedXMax ?? (n - 1)) + 1).map(b => b.h)) - Math.min(...bars.slice(savedXMin ?? 0, (savedXMax ?? (n - 1)) + 1).map(b => b.l)));
     if (
       savedManualY
       && savedVp
       && Number.isFinite(savedVp.yMin)
       && Number.isFinite(savedVp.yMax)
       && savedVp.yMax > savedVp.yMin
+      && (savedVp.yMax - savedVp.yMin) <= visBarSpan * 4
     ) {
       savedYMin = savedVp.yMin;
       savedYMax = savedVp.yMax;
     } else {
+      savedManualY = false;
       const yBounds = this._calcVisibleYBounds(
         bars,
         savedXMin ?? 0,
@@ -6068,7 +6071,8 @@ const RangeEmaUI = {
               maxTicksLimit: compact ? 3 : 5,
               callback: (v) => {
                 const nV = Number(v);
-                return Math.abs(nV) < 20 ? nV.toFixed(2) : Math.abs(nV) < 500 ? nV.toFixed(1) : nV.toFixed(0);
+                const dec = inst.priceDecimals != null ? inst.priceDecimals : (Math.abs(nV) < 20 ? 3 : Math.abs(nV) < 500 ? 1 : 0);
+                return nV.toFixed(dec);
               },
             },
           },
