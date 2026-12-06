@@ -2173,7 +2173,7 @@ const RangeEmaUI = {
           : isLonClose ? `London close / LBMA fix (${fmtHm(lonCloseStart)}–${fmtHm(lonCloseEnd)} IST)`
           : 'Off-prime bullion hours')
       : isNySettleMark ? `Daily mark Fib (${fmtHm(ethNyMarkMins)}–${fmtHm(ethNyMarkEndMins)} IST · 16:00 ET)`
-      : isAsia ? 'Asia Trikal window (05:30 IST)'
+      : isAsia ? 'Asia Session Break (05:30 IST)'
       : isUsClose ? 'Pre-settle NY close (leads into 16:00 ET mark Fib)'
       : `${instUpper === 'ETH' ? 'ETH' : 'BTC'} · mark Fib + Bot Telemetry`;
 
@@ -2222,8 +2222,8 @@ const RangeEmaUI = {
           </div>
           <div class="rb-beacon-right">
             ${!isNiftyInst && (!isNgInst || isBinanceWeekendNg) ? (
-              `<span class="rb-prime-pill next" title="${isXauInst ? 'XAUUSD: Mahakaal Strat — EMA 30 + ±1.5× ATR Volatility Band + 30m First Red Bar + Daily Mark Fib.' : isBinanceWeekendNg ? 'NG (Weekend Binance NATGASUSDT): NYMEX close Fib = magnets only. 30m First Red DNA + Asia 05:30 Trikal / POB.' : `${instUpper}: US Close (02:30–03:30 IST) Mark Fib = magnets only. Asia/London/NY sessions + live bot rules.`}">
-                <strong>${isXauInst ? 'XAUUSD:' : isBinanceWeekendNg ? 'NG (Binance):' : `${instUpper}:`}</strong> ${isXauInst ? 'Mahakaal · EMA 30 + Vol · 30m Red Bar' : `Mark Fib · ${isBinanceWeekendNg ? '30m ' : ''}Sessions · Bot Live`}
+              `<span class="rb-prime-pill next" title="${isXauInst ? 'XAUUSD: Apex Strat — EMA 30 + ±1.5× ATR Volatility Band + 30m First Red Bar + Daily Mark Fib.' : isBinanceWeekendNg ? 'NG (Weekend Binance NATGASUSDT): NYMEX close Fib = magnets only. 30m First Red DNA + Asia 05:30 Session Break / POB.' : `${instUpper}: US Close (02:30–03:30 IST) Mark Fib = magnets only. Asia/London/NY sessions + live bot rules.`}">
+                <strong>${isXauInst ? 'XAUUSD:' : isBinanceWeekendNg ? 'NG (Binance):' : `${instUpper}:`}</strong> ${isXauInst ? 'Apex · EMA 30 + Vol · 30m Red Bar' : `Mark Fib · ${isBinanceWeekendNg ? '30m ' : ''}Sessions · Bot Live`}
               </span>`
             ) : prime.active ? `
               <span class="rb-prime-pill active" title="${prime.active.rule}">
@@ -2709,9 +2709,9 @@ const RangeEmaUI = {
             <span class="seg-time">${fmtHm(ethNyMarkMins)}</span>
             <span class="seg-name">Mark Fib</span>
           </div>
-          <div class="rb-session-seg ${isAsia ? 'active' : ''}" title="Asia Trikal 05:30 IST — crypto clock, not a second Fib box">
+          <div class="rb-session-seg ${isAsia ? 'active' : ''}" title="Asia Session Break 05:30 IST — crypto clock, not a second Fib box">
             <span class="seg-time">05:30</span>
-            <span class="seg-name">Asia Trikal</span>
+            <span class="seg-name">Asia Break</span>
           </div>
           <div class="rb-session-seg ${isLon ? 'active' : ''}" title="London cash hours (${lonOpenStr} IST)">
             <span class="seg-time">${lonOpenStr}</span>
@@ -3706,8 +3706,8 @@ const RangeEmaUI = {
             });
           }
           const trikalSlots = [
-            { hm: '12:30', label: '12:30 Trikal', col: '#38bdf8', fill: 'rgba(56, 189, 248, 0.10)', stroke: 'rgba(56, 189, 248, 0.50)' },
-            { hm: '17:30', label: '17:30 Trikal', col: '#a855f7', fill: 'rgba(168, 85, 247, 0.10)', stroke: 'rgba(168, 85, 247, 0.50)' },
+            { hm: '12:30', label: '12:30 Break', col: '#38bdf8', fill: 'rgba(56, 189, 248, 0.10)', stroke: 'rgba(56, 189, 248, 0.50)' },
+            { hm: '17:30', label: '17:30 Break', col: '#a855f7', fill: 'rgba(168, 85, 247, 0.10)', stroke: 'rgba(168, 85, 247, 0.50)' },
           ];
           const latestBySlot = {};
           for (let k = Math.max(0, bars.length - 180); k < bars.length; k++) {
@@ -6034,8 +6034,8 @@ const RangeEmaUI = {
       const atrPct = lastB.c > 0 ? ((atrNow / lastB.c) * 100).toFixed(2) : '0.00';
       const rowHtml = (k, v, col) => `<div style="display:flex;justify-content:space-between;gap:10px;"><span style="color:#94a3b8;">${k}</span><strong style="color:${col};">${v}</strong></div>`;
       elMatrix.innerHTML =
-        `<div style="color:#facc15;font-weight:700;font-size:9.5px;border-bottom:1px solid rgba(148,163,184,0.2);margin-bottom:2px;padding-bottom:1px;">🔱 SHAKTI MATRIX</div>` +
-        rowHtml('MAHA', mahaBull === null ? '—' : (mahaBull ? 'BULL' : 'BEAR'), mahaBull ? '#4ade80' : '#f87171') +
+        `<div style="color:#facc15;font-weight:700;font-size:9.5px;border-bottom:1px solid rgba(148,163,184,0.2);margin-bottom:2px;padding-bottom:1px;">⚡ POWER MATRIX</div>` +
+        rowHtml('EMA30', mahaBull === null ? '—' : (mahaBull ? 'BULL' : 'BEAR'), mahaBull ? '#4ade80' : '#f87171') +
         rowHtml('INT', intPos, intPos === 'ABOVE' ? '#4ade80' : intPos === 'BELOW' ? '#f87171' : '#facc15') +
         rowHtml('OB', obTxt, obZones.length ? '#38bdf8' : '#94a3b8') +
         rowHtml('BIAS', String(biasTxt).toUpperCase().slice(0, 6), /bull|long/i.test(biasTxt) ? '#4ade80' : /bear|short/i.test(biasTxt) ? '#f87171' : '#cbd5e1') +
@@ -6054,8 +6054,8 @@ const RangeEmaUI = {
         elParamBadge.style.background = bg;
         elParamBadge.style.border = `1px solid ${bd}`;
         elParamBadge.style.color = fg;
-        elParamBadge.textContent = `⚡ Paramshakti: ${paramBadge.agreement} · ADX ${paramBadge.adx14} (${paramBadge.trending ? 'TREND' : 'CHOP'}) · ${paramBadge.vbGate}`;
-        elParamBadge.title = 'AI Renko Paramshakti (Shakti ST + AI Renko ST + ADX 14) & EMA 30 Vol Band directional gate';
+        elParamBadge.textContent = `⚡ Trend Strength: ${paramBadge.agreement} · ADX ${paramBadge.adx14} (${paramBadge.trending ? 'TREND' : 'CHOP'}) · ${paramBadge.vbGate}`;
+        elParamBadge.title = 'AI Renko Trend Strength (Power ST + AI Renko ST + ADX 14) & EMA 30 Vol Band directional gate';
       } else {
         elParamBadge.style.display = 'none';
       }
