@@ -4139,6 +4139,8 @@ const RangeEmaUI = {
         ctx.beginPath();
         ctx.rect(area.left, area.top, area.right - area.left, area.bottom - area.top);
         ctx.clip();
+        const offTop = [];
+        const offBot = [];
         for (const z of zones) {
           let x0 = area.left;
           if (times.length && z.t != null) {
@@ -4154,35 +4156,83 @@ const RangeEmaUI = {
             const mIdx = times.findIndex((t) => t >= z.mitigatedAtT - 1000);
             if (mIdx >= 0) {
               const mPx = xScale.getPixelForValue(mIdx);
-              if (Number.isFinite(mPx)) x1 = Math.min(area.right, Math.max(x0 + 6, mPx));
+              if (Number.isFinite(mPx)) x1 = Math.min(area.right, mPx);
             }
           }
+          if (x1 <= area.left + 4) continue;
+          x1 = Math.max(x0 + 8, x1);
           const yHi = yScale.getPixelForValue(z.high);
           const yLo = yScale.getPixelForValue(z.low);
           if (!Number.isFinite(yHi) || !Number.isFinite(yLo)) continue;
-          const topY = Math.min(yHi, yLo);
-          const boxH = Math.max(3, Math.abs(yLo - yHi));
+          const rawTop = Math.min(yHi, yLo);
+          const rawBot = Math.max(yHi, yLo);
           const isBull = z.dir === 'BULL';
+
+          if (!z.mitigated && rawBot < area.top) {
+            offTop.push(z);
+            continue;
+          }
+          if (!z.mitigated && rawTop > area.bottom) {
+            offBot.push(z);
+            continue;
+          }
+
+          const rawH = rawBot - rawTop;
+          const boxH = Math.max(6, rawH);
+          const topY = rawH < 6 ? (rawTop + rawH / 2 - 3) : rawTop;
           if (z.mitigated) {
-            ctx.fillStyle = isBull ? 'rgba(34, 197, 94, 0.05)' : 'rgba(244, 63, 94, 0.05)';
-            ctx.strokeStyle = isBull ? 'rgba(34, 197, 94, 0.28)' : 'rgba(244, 63, 94, 0.28)';
-            ctx.setLineDash([3, 3]);
+            ctx.fillStyle = isBull ? 'rgba(34, 197, 94, 0.12)' : 'rgba(244, 63, 94, 0.12)';
+            ctx.strokeStyle = isBull ? 'rgba(74, 222, 128, 0.60)' : 'rgba(251, 113, 133, 0.60)';
+            ctx.lineWidth = 1.2;
+            ctx.setLineDash([4, 3]);
           } else {
-            ctx.fillStyle = isBull ? 'rgba(34, 197, 94, 0.14)' : 'rgba(244, 63, 94, 0.14)';
-            ctx.strokeStyle = isBull ? 'rgba(34, 197, 94, 0.65)' : 'rgba(244, 63, 94, 0.65)';
+            ctx.fillStyle = isBull ? 'rgba(34, 197, 94, 0.24)' : 'rgba(244, 63, 94, 0.24)';
+            ctx.strokeStyle = isBull ? '#22c55e' : '#f43f5e';
+            ctx.lineWidth = 1.6;
             ctx.setLineDash([]);
           }
-          ctx.lineWidth = 1;
           ctx.fillRect(x0, topY, x1 - x0, boxH);
           ctx.strokeRect(x0, topY, x1 - x0, boxH);
           ctx.setLineDash([]);
-          if (!z.mitigated) {
-            ctx.fillStyle = isBull ? '#4ade80' : '#fb7185';
-            ctx.font = 'bold 10px Inter, system-ui, sans-serif';
-            ctx.textAlign = 'right';
-            ctx.fillText(`${isBull ? 'Bull OB' : 'Bear OB'} Q${z.quality} (${Number(z.low).toFixed(d)}–${Number(z.high).toFixed(d)})`, area.right - 6, topY + 11);
+
+          const lbl = z.mitigated
+            ? `${isBull ? 'Bull' : 'Bear'} OB (Mit)`
+            : `${isBull ? 'Bull OB' : 'Bear OB'} Q${z.quality} (${Number(z.low).toFixed(d)}–${Number(z.high).toFixed(d)})`;
+          ctx.font = 'bold 10px Inter, system-ui, sans-serif';
+          const tw = ctx.measureText(lbl).width + 8;
+          const lx = Math.min(x1 - tw - 4, area.right - tw - 6);
+          const ly = Math.max(area.top + 2, Math.min(area.bottom - 16, topY + 2));
+          if (lx >= x0) {
+            ctx.fillStyle = 'rgba(15, 23, 42, 0.82)';
+            ctx.fillRect(lx, ly, tw, 14);
+            ctx.fillStyle = isBull ? (z.mitigated ? '#86efac' : '#4ade80') : (z.mitigated ? '#fda4af' : '#fb7185');
+            ctx.textAlign = 'left';
+            ctx.fillText(lbl, lx + 4, ly + 10.5);
           }
         }
+
+        const drawEdgePills = (list, yPos, arrow) => {
+          if (!list.length) return;
+          let curX = area.left + 8;
+          ctx.font = 'bold 10px Inter, system-ui, sans-serif';
+          for (const z of list.slice(0, 3)) {
+            const isBull = z.dir === 'BULL';
+            const txt = `${arrow} ${isBull ? 'Bull' : 'Bear'} OB ${Number(z.low).toFixed(d)}–${Number(z.high).toFixed(d)}`;
+            const w = ctx.measureText(txt).width + 10;
+            if (curX + w > area.right - 140) break;
+            ctx.fillStyle = 'rgba(15, 23, 42, 0.90)';
+            ctx.strokeStyle = isBull ? '#22c55e' : '#f43f5e';
+            ctx.lineWidth = 1;
+            ctx.fillRect(curX, yPos, w, 16);
+            ctx.strokeRect(curX, yPos, w, 16);
+            ctx.fillStyle = isBull ? '#4ade80' : '#fb7185';
+            ctx.textAlign = 'left';
+            ctx.fillText(txt, curX + 5, yPos + 11.5);
+            curX += w + 6;
+          }
+        };
+        drawEdgePills(offTop, area.top + 4, '▲');
+        drawEdgePills(offBot, area.bottom - 20, '▼');
         ctx.restore();
       },
     };
