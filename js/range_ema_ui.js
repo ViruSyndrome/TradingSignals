@@ -4097,6 +4097,9 @@ const RangeEmaUI = {
         const ctx = chart.ctx;
         const d = chart.$rbDecimals ?? 2;
         ctx.save();
+        ctx.beginPath();
+        ctx.rect(area.left, area.top, area.right - area.left, area.bottom - area.top);
+        ctx.clip();
         for (const z of zones) {
           let x0 = area.left;
           if (times.length && z.t != null) {
