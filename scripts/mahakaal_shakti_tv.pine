@@ -1,5 +1,5 @@
 //@version=5
-indicator("TrendRunner · Apex + Power OB (v5)", overlay=true, max_boxes_count=100, max_lines_count=100)
+indicator("TrendRunner · Great Time + Power OB (v5)", overlay=true, max_boxes_count=100, max_lines_count=100)
 
 // 01 · EMA & VOLATILITY BAND
 grpEma = "01 · EMA & VOLATILITY BAND"
