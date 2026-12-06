@@ -2173,7 +2173,7 @@ const RangeEmaUI = {
           : isLonClose ? `London close / LBMA fix (${fmtHm(lonCloseStart)}–${fmtHm(lonCloseEnd)} IST)`
           : 'Off-prime bullion hours')
       : isNySettleMark ? `Daily mark Fib (${fmtHm(ethNyMarkMins)}–${fmtHm(ethNyMarkEndMins)} IST · 16:00 ET)`
-      : isAsia ? 'Asia Tri-Time (05:30 IST)'
+      : isAsia ? 'Asia Tri-Session (05:30 IST)'
       : isUsClose ? 'Pre-settle NY close (leads into 16:00 ET mark Fib)'
       : `${instUpper === 'ETH' ? 'ETH' : 'BTC'} · mark Fib + Bot Telemetry`;
 
@@ -2222,8 +2222,8 @@ const RangeEmaUI = {
           </div>
           <div class="rb-beacon-right">
             ${!isNiftyInst && (!isNgInst || isBinanceWeekendNg) ? (
-              `<span class="rb-prime-pill next" title="${isXauInst ? 'XAUUSD: Great Time Strat — EMA 30 + ±1.5× ATR Volatility Band + 30m First Red Bar + Daily Mark Fib.' : isBinanceWeekendNg ? 'NG (Weekend Binance NATGASUSDT): NYMEX close Fib = magnets only. 30m First Red DNA + Asia 05:30 Tri-Time / POB.' : `${instUpper}: US Close (02:30–03:30 IST) Mark Fib = magnets only. Asia/London/NY sessions + live bot rules.`}">
-                <strong>${isXauInst ? 'XAUUSD:' : isBinanceWeekendNg ? 'NG (Binance):' : `${instUpper}:`}</strong> ${isXauInst ? 'Great Time · EMA 30 + Vol · 30m Red Bar' : `Mark Fib · ${isBinanceWeekendNg ? '30m ' : ''}Sessions · Bot Live`}
+              `<span class="rb-prime-pill next" title="${isXauInst ? 'XAUUSD: Grand Cycle Strat — EMA 30 + ±1.5× ATR Volatility Band + 30m First Red Bar + Daily Mark Fib.' : isBinanceWeekendNg ? 'NG (Weekend Binance NATGASUSDT): NYMEX close Fib = magnets only. 30m First Red DNA + Asia 05:30 Tri-Session / POB.' : `${instUpper}: US Close (02:30–03:30 IST) Mark Fib = magnets only. Asia/London/NY sessions + live bot rules.`}">
+                <strong>${isXauInst ? 'XAUUSD:' : isBinanceWeekendNg ? 'NG (Binance):' : `${instUpper}:`}</strong> ${isXauInst ? 'Grand Cycle · EMA 30 + Vol · 30m Red Bar' : `Mark Fib · ${isBinanceWeekendNg ? '30m ' : ''}Sessions · Bot Live`}
               </span>`
             ) : prime.active ? `
               <span class="rb-prime-pill active" title="${prime.active.rule}">
@@ -2709,9 +2709,9 @@ const RangeEmaUI = {
             <span class="seg-time">${fmtHm(ethNyMarkMins)}</span>
             <span class="seg-name">Mark Fib</span>
           </div>
-          <div class="rb-session-seg ${isAsia ? 'active' : ''}" title="Asia Tri-Time 05:30 IST — crypto clock, not a second Fib box">
+          <div class="rb-session-seg ${isAsia ? 'active' : ''}" title="Asia Tri-Session 05:30 IST — crypto clock, not a second Fib box">
             <span class="seg-time">05:30</span>
-            <span class="seg-name">Asia Tri-Time</span>
+            <span class="seg-name">Asia Tri-Session</span>
           </div>
           <div class="rb-session-seg ${isLon ? 'active' : ''}" title="London cash hours (${lonOpenStr} IST)">
             <span class="seg-time">${lonOpenStr}</span>
@@ -3706,8 +3706,8 @@ const RangeEmaUI = {
             });
           }
           const trikalSlots = [
-            { hm: '12:30', label: '12:30 Tri-Time', col: '#38bdf8', fill: 'rgba(56, 189, 248, 0.10)', stroke: 'rgba(56, 189, 248, 0.50)' },
-            { hm: '17:30', label: '17:30 Tri-Time', col: '#a855f7', fill: 'rgba(168, 85, 247, 0.10)', stroke: 'rgba(168, 85, 247, 0.50)' },
+            { hm: '12:30', label: '12:30 Tri-Session', col: '#38bdf8', fill: 'rgba(56, 189, 248, 0.10)', stroke: 'rgba(56, 189, 248, 0.50)' },
+            { hm: '17:30', label: '17:30 Tri-Session', col: '#a855f7', fill: 'rgba(168, 85, 247, 0.10)', stroke: 'rgba(168, 85, 247, 0.50)' },
           ];
           const latestBySlot = {};
           for (let k = Math.max(0, bars.length - 180); k < bars.length; k++) {
