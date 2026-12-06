@@ -239,11 +239,11 @@ async function getSymbolContext(symbol) {
     const bars30 = completedBars(await fetchFapiKlines(symbol, '30m', 120), '30m');
     const bars5 = completedBars(await fetchFapiKlines(symbol, '5m', 60), '5m');
     const last30 = bars30[bars30.length - 1];
-    const nyDay = last30 ? RedBarTrend.dayKey(last30.t, 'ny') : RedBarTrend.dayKey(now, 'ny');
-    let fr = RedBarTrend.firstRedBarOfSession(bars30, nyDay, { ...RED_CFG, asOfTs: now });
-    if (!fr) {
-      const prevNyDay = RedBarTrend.dayKey((last30 ? last30.t : now) - 86400000, 'ny');
-      fr = RedBarTrend.firstRedBarOfSession(bars30, prevNyDay, { ...RED_CFG, asOfTs: now });
+    let fr = null;
+    const baseTs = last30 ? last30.t : now;
+    for (let dBack = 0; dBack <= 4 && !fr; dBack++) {
+      const dKey = RedBarTrend.dayKey(baseTs - dBack * 86400000, 'ny');
+      fr = RedBarTrend.firstRedBarOfSession(bars30, dKey, { ...RED_CFG, asOfTs: now });
     }
     const last5T = bars5[bars5.length - 1]?.t || now;
     klineCache[symbol] = { fr, lastClosed5m: bars5[bars5.length - 1] || null, nextRefreshAt: last5T + 5 * 60000 + 2000 };
@@ -273,16 +273,17 @@ async function pollOnce(trader, state) {
     }
 
     const ctx = await getSymbolContext(sym);
-    if (!ctx?.fr) continue;
+    let m = state.managed[sym];
+    const activeFr = ctx?.fr || (m?.frHigh > m?.frLow ? { high: m.frHigh, low: m.frLow } : null);
+    if (!activeFr) continue;
 
     const markPx = parseFloat(row?.markPrice || 0) || (await trader.getMarkPrice(sym));
     const entryPx = parseFloat(row?.entryPrice || markPx);
     const filters = await trader.getExchangeFilters(sym);
-    const H = Math.max(1e-4, ctx.fr.high - ctx.fr.low);
+    const H = Math.max(1e-4, activeFr.high - activeFr.low);
 
-    let m = state.managed[sym];
     if (!m || m.side !== posSide) {
-      const { baseGridN, slGridN } = computeRelativeGrid(ctx.fr, posSide, entryPx);
+      const { baseGridN, slGridN } = computeRelativeGrid(activeFr, posSide, entryPx);
       m = {
         sym,
         side: posSide,
@@ -290,8 +291,8 @@ async function pollOnce(trader, state) {
         entryPrice: entryPx,
         baseGridN,
         slGridN,
-        frHigh: ctx.fr.high,
-        frLow: ctx.fr.low,
+        frHigh: activeFr.high,
+        frLow: activeFr.low,
         startStep: 0,
         maxStep: 0,
         beArmed: false,
@@ -302,12 +303,12 @@ async function pollOnce(trader, state) {
         adoptedAt: new Date().toISOString(),
       };
       state.managed[sym] = m;
-      const t1 = targetLevelForPos(m, ctx.fr, 1);
-      const t2 = targetLevelForPos(m, ctx.fr, 2);
-      const slTxt = `5m close ${posSide === 'LONG' ? '<' : '>'} $${optionBSlLevel(m, ctx.fr)}`;
+      const t1 = targetLevelForPos(m, activeFr, 1);
+      const t2 = targetLevelForPos(m, activeFr, 2);
+      const slTxt = `5m close ${posSide === 'LONG' ? '<' : '>'} $${optionBSlLevel(m, activeFr)}`;
       await notify(
         `🤝 Adopted Manual ${sym} ${posSide} (Qty: ${manualQty} @ $${entryPx})\n` +
-        `30m Red Bar: $${ctx.fr.low}–$${ctx.fr.high} (H=$${H.toFixed(2)})\n` +
+        `30m Red Bar: $${activeFr.low}–$${activeFr.high} (H=$${H.toFixed(2)})\n` +
         `Next: +1× $${t1} (BE) · +2× $${t2} (50% + Trail)\n` +
         `Option B SL: ${slTxt}`
       );
@@ -317,7 +318,7 @@ async function pollOnce(trader, state) {
     m.qty = manualQty;
     m.entryPrice = entryPx;
     if (m.baseGridN == null) {
-      const { baseGridN, slGridN } = computeRelativeGrid(ctx.fr, m.side, m.entryPrice);
+      const { baseGridN, slGridN } = computeRelativeGrid(activeFr, m.side, m.entryPrice);
       m.baseGridN = baseGridN;
       m.slGridN = slGridN;
       delete m.anchorPrice;
@@ -329,7 +330,7 @@ async function pollOnce(trader, state) {
     const prevStep = m.maxStep;
     const { actions } = evaluateBinanceRedBarStep(m, {
       price: markPx,
-      fr: ctx.fr,
+      fr: activeFr,
       lastClosed5m: ctx.lastClosed5m,
       minQty: filters.minQty,
       stepSize: filters.stepSize,
@@ -337,22 +338,22 @@ async function pollOnce(trader, state) {
 
     if (m.maxStep > prevStep && actions.length === 0) {
       const nextK = m.maxStep + 1;
-      const nextLvl = targetLevelForPos(m, ctx.fr, nextK);
+      const nextLvl = targetLevelForPos(m, activeFr, nextK);
       await notify(
-        `🎯 ${sym} ${m.side} hit +${m.maxStep}× ($${targetLevelForPos(m, ctx.fr, m.maxStep)})!\n` +
+        `🎯 ${sym} ${m.side} hit +${m.maxStep}× ($${targetLevelForPos(m, activeFr, m.maxStep)})!\n` +
         `Next: +${nextK}× @ $${nextLvl} | Mark: $${markPx}\n` +
         `BE Armed: ${m.beArmed ? '✅' : 'No'} | Trail Floor: ${m.trailFloor ? `$${m.trailFloor}` : 'None'}`
       );
     } else if (actions.length === 0 && ctx.lastClosed5m && ctx.lastClosed5m.t > (m.lastStatusBarTs || 0)) {
       m.lastStatusBarTs = ctx.lastClosed5m.t;
       const nextK = m.maxStep + 1;
-      const nextLvl = targetLevelForPos(m, ctx.fr, nextK);
+      const nextLvl = targetLevelForPos(m, activeFr, nextK);
       const upnl = parseFloat(row?.unRealizedProfit || 0);
       const guard = m.trailFloor != null
         ? `Trail $${m.trailFloor}`
         : m.beArmed
           ? `BE $${(m.side === 'LONG' ? m.entryPrice * 1.0012 : m.entryPrice * 0.9988).toFixed(2)}`
-          : `5m close ${m.side === 'LONG' ? '<' : '>'} $${optionBSlLevel(m, ctx.fr)}`;
+          : `5m close ${m.side === 'LONG' ? '<' : '>'} $${optionBSlLevel(m, activeFr)}`;
       await notify(
         `📊 ${sym} ${m.side} (${m.qty}) | Entry $${m.entryPrice} → $${markPx} (${upnl >= 0 ? '+' : ''}$${upnl.toFixed(2)})\n` +
         `Step: ${m.maxStep}× → Next +${nextK}× @ $${nextLvl} | Guard: ${guard}`
