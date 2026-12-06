@@ -2271,7 +2271,8 @@ const RangeEmaUI = {
         <p class="rb-zoom-hint">Drag chart to pan · Drag Y (price) or X (time) axis to scale · Double-click axis to reset · Wheel zooms time · Click &ldquo;History · ⏭ Live&rdquo; if scrolled back</p>
         <div class="rb-chart-box">
           <canvas id="redBarChart" aria-label="TrendRunner Desk chart"></canvas>
-          <button type="button" id="rbJumpLatest" title="Jump back to latest live candle" style="display:none; position:absolute; top:10px; right:74px; z-index:16; align-items:center; gap:5px; padding:4px 10px; font-size:11px; font-weight:700; color:#e0f2fe; background:rgba(14,165,233,0.22); border:1px solid rgba(56,189,248,0.65); border-radius:999px; cursor:pointer; backdrop-filter:blur(6px);">History · ⏭ Live</button>
+          <button type="button" id="rbJumpLatest" title="Jump back to latest live candle" style="display:none; position:absolute; top:10px; left:14px; z-index:16; align-items:center; gap:5px; padding:4px 10px; font-size:11px; font-weight:700; color:#e0f2fe; background:rgba(14,165,233,0.22); border:1px solid rgba(56,189,248,0.65); border-radius:999px; cursor:pointer; backdrop-filter:blur(6px);">History · ⏭ Live</button>
+          <div id="rbShaktiMatrix" style="display:none; position:absolute; top:10px; right:74px; z-index:15; background:rgba(15,23,42,0.86); border:1px solid rgba(148,163,184,0.28); border-radius:6px; padding:4px 7px; font-size:10px; line-height:1.45; font-family:ui-monospace,SFMono-Regular,Menlo,monospace; pointer-events:none; backdrop-filter:blur(6px);"></div>
           <div class="rb-floating-dpad${localStorage.getItem('trendrunner_dpad_side') !== 'right' ? ' is-left' : ''}" id="rbFloatingDpad" aria-label="Chart navigation">
             <div class="rb-dpad-grip" id="rbDpadGrip" title="Drag to move D-Pad anywhere on chart · Double-click or tap ⇄ to snap Left/Right">
               <span class="rb-dpad-dots">⠿</span>
@@ -6014,6 +6015,30 @@ const RangeEmaUI = {
     this._chart.$rbHoveredKey = null;
     this._chart.$rbDecimals = inst.priceDecimals ?? 2;
     this._chart.$rbInstId = inst.id || '';
+    const elMatrix = document.getElementById('rbShaktiMatrix');
+    if (elMatrix && bars.length) {
+      const lastB = bars[bars.length - 1];
+      const emaVal = Array.isArray(emaS) ? emaS[emaS.length - 1] : null;
+      const mahaBull = emaVal != null ? lastB.c >= emaVal : null;
+      const frBox = o.firstRed1h || o.chartFirstRed;
+      const intPos = frBox ? (lastB.c > frBox.high ? 'ABOVE' : lastB.c < frBox.low ? 'BELOW' : 'INSIDE') : 'WAIT';
+      const obZones = this._chart.$rbOrderBlocks || [];
+      const obTxt = this._getObSettings().enabled
+        ? (obZones.length ? `${obZones.filter(z => z.dir === 'BULL').length}B/${obZones.filter(z => z.dir === 'BEAR').length}S` : 'NONE')
+        : 'OFF';
+      const biasTxt = o.playbook?.bias || o.bias || (mahaBull === true ? 'BULL' : mahaBull === false ? 'BEAR' : 'NEUT');
+      const atrNow = o.atr14 || (bars.slice(-14).reduce((s, b) => s + (b.h - b.l), 0) / Math.min(14, bars.length));
+      const atrPct = lastB.c > 0 ? ((atrNow / lastB.c) * 100).toFixed(2) : '0.00';
+      const rowHtml = (k, v, col) => `<div style="display:flex;justify-content:space-between;gap:10px;"><span style="color:#94a3b8;">${k}</span><strong style="color:${col};">${v}</strong></div>`;
+      elMatrix.innerHTML =
+        `<div style="color:#facc15;font-weight:700;font-size:9.5px;border-bottom:1px solid rgba(148,163,184,0.2);margin-bottom:2px;padding-bottom:1px;">🔱 SHAKTI MATRIX</div>` +
+        rowHtml('MAHA', mahaBull === null ? '—' : (mahaBull ? 'BULL' : 'BEAR'), mahaBull ? '#4ade80' : '#f87171') +
+        rowHtml('INT', intPos, intPos === 'ABOVE' ? '#4ade80' : intPos === 'BELOW' ? '#f87171' : '#facc15') +
+        rowHtml('OB', obTxt, obZones.length ? '#38bdf8' : '#94a3b8') +
+        rowHtml('BIAS', String(biasTxt).toUpperCase().slice(0, 6), /bull|long/i.test(biasTxt) ? '#4ade80' : /bear|short/i.test(biasTxt) ? '#f87171' : '#cbd5e1') +
+        rowHtml('RISK', `${atrPct}%`, '#cbd5e1');
+      elMatrix.style.display = 'block';
+    }
     const elParamBadge = document.getElementById('rbParamshaktiBadge');
     if (elParamBadge) {
       if (paramBadge) {
