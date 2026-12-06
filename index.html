@@ -639,7 +639,7 @@
   <script src="js/range_ema_engine.js?v=1.2" defer></script>
   <script src="js/desk_alerts.js?v=1.14" defer></script>
   <script src="js/public_copy.js?v=1.4" defer></script>
-  <script src="js/range_ema_ui.js?v=2.84" defer></script>
+  <script src="js/range_ema_ui.js?v=2.85" defer></script>
   <script src="js/signals.js?v=6.70" defer></script>
   <script src="js/charts.js?v=6.60" defer></script>
   
@@ -971,6 +971,11 @@
           <label for="obMaxFresh">Maximum fresh OB per direction</label>
           <input type="number" id="obMaxFresh" min="1" max="10" step="1" style="padding:4px 8px;border-radius:6px;border:1px solid rgba(148,163,184,0.3);background:#0f172a;color:#f8fafc;" />
         </div>
+
+        <label style="display:flex;align-items:center;gap:8px;margin-bottom:14px;cursor:pointer;">
+          <input type="checkbox" id="obShowMitigated" style="width:16px;height:16px;" />
+          <span>Show mitigated (past) OBs</span>
+        </label>
 
         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;border-top:1px solid rgba(148,163,184,0.2);padding-top:12px;">
           <button type="button" id="obResetDefaults" class="rb-zoom-btn" style="padding:6px 12px;font-size:12px;">Defaults</button>

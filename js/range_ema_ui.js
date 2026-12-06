@@ -100,6 +100,21 @@ const RangeEmaUI = {
     this.state.error = null;
     this.render();
     this.refresh();
+    this._scheduleRefresh();
+  },
+
+  _refreshIntervalMs() {
+    const inst = this.activeInstrument() || {};
+    return inst.feed === 'binanceFutures' ? 8 * 1000 : 30 * 1000;
+  },
+
+  _scheduleRefresh() {
+    clearInterval(this._timer);
+    const ms = this._refreshIntervalMs();
+    this._timer = setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      this.refresh();
+    }, ms);
   },
 
   activeTf() {
@@ -139,6 +154,21 @@ const RangeEmaUI = {
     this.state.error = null;
     this.render();
     this.refresh();
+    this._scheduleRefresh();
+  },
+
+  _refreshIntervalMs() {
+    const inst = this.activeInstrument() || {};
+    return inst.feed === 'binanceFutures' ? 8 * 1000 : 30 * 1000;
+  },
+
+  _scheduleRefresh() {
+    clearInterval(this._timer);
+    const ms = this._refreshIntervalMs();
+    this._timer = setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      this.refresh();
+    }, ms);
   },
 
   init() {
@@ -212,9 +242,13 @@ const RangeEmaUI = {
     this.state.loading = true;
     this.render();
     this.refresh();
-    clearInterval(this._timer);
-    // 30s desk refresh matches worker scan — open-tab Telegram relay catches brief ENTER
-    this._timer = setInterval(() => this.refresh(), 30 * 1000);
+    this._scheduleRefresh();
+    if (!this._visListen && typeof document !== 'undefined') {
+      this._visListen = true;
+      document.addEventListener('visibilitychange', () => {
+        if (!document.hidden) this.refresh();
+      });
+    }
   },
 
   async _toggleAlerts() {
@@ -1421,7 +1455,8 @@ const RangeEmaUI = {
         // Drag UP -> zoom IN (expand candles vertically); drag DOWN -> compress vertically
         const factor = Math.exp(dy * 0.006);
         const mid = (startYMin + startYMax) / 2;
-        const half = Math.max(((startYMax - startYMin) / 2) * factor, 0.5);
+        const minHalf = Math.max(Math.abs(mid) * 0.0005, 1e-4);
+        const half = Math.max(((startYMax - startYMin) / 2) * factor, minHalf);
         yScale.options.min = mid - half;
         yScale.options.max = mid + half;
         try { chart.update('none'); } catch (_) {}
@@ -1686,6 +1721,7 @@ const RangeEmaUI = {
       setVal('obMinQuality', ob.minQuality);
       setVal('obMaxHistorical', ob.maxHistorical);
       setVal('obMaxFresh', ob.maxFreshPerDir);
+      setChk('obShowMitigated', ob.showMitigated);
       document.getElementById('rbObModal')?.classList.add('open');
       document.body.classList.add('modal-open');
     });
@@ -1720,6 +1756,7 @@ const RangeEmaUI = {
         minQuality: Math.max(0, Math.min(100, Math.round(num('obMinQuality', d.minQuality)))),
         maxHistorical: Math.max(10, Math.min(500, Math.round(num('obMaxHistorical', d.maxHistorical)))),
         maxFreshPerDir: Math.max(1, Math.min(10, Math.round(num('obMaxFresh', d.maxFreshPerDir)))),
+        showMitigated: chk('obShowMitigated'),
       });
       document.getElementById('rbObModal')?.classList.remove('open');
       document.body.classList.remove('modal-open');
@@ -3947,6 +3984,7 @@ const RangeEmaUI = {
       minQuality: 65,
       maxHistorical: 180,
       maxFreshPerDir: 3,
+      showMitigated: false,
     };
   },
 
@@ -4074,13 +4112,14 @@ const RangeEmaUI = {
     const trimmed = zones.slice(-maxHist);
     for (const z of trimmed) {
       for (let k = z.idx + 1; k < n; k++) {
-        if (z.dir === 'BULL' && bars[k].c < z.low) { z.mitigated = true; break; }
-        if (z.dir === 'BEAR' && bars[k].c > z.high) { z.mitigated = true; break; }
+        if (z.dir === 'BULL' && bars[k].c < z.low) { z.mitigated = true; z.mitigatedAtT = bars[k].t; break; }
+        if (z.dir === 'BEAR' && bars[k].c > z.high) { z.mitigated = true; z.mitigatedAtT = bars[k].t; break; }
       }
     }
     const freshBull = trimmed.filter((z) => !z.mitigated && z.dir === 'BULL').slice(-maxFresh);
     const freshBear = trimmed.filter((z) => !z.mitigated && z.dir === 'BEAR').slice(-maxFresh);
-    return [...freshBull, ...freshBear];
+    const past = cfg.showMitigated ? trimmed.filter((z) => z.mitigated).slice(-12) : [];
+    return [...past, ...freshBull, ...freshBear];
   },
 
   _orderBlockPlugin() {
@@ -4110,21 +4149,39 @@ const RangeEmaUI = {
             }
           }
           if (x0 >= area.right) continue;
+          let x1 = area.right;
+          if (z.mitigated && z.mitigatedAtT != null && times.length) {
+            const mIdx = times.findIndex((t) => t >= z.mitigatedAtT - 1000);
+            if (mIdx >= 0) {
+              const mPx = xScale.getPixelForValue(mIdx);
+              if (Number.isFinite(mPx)) x1 = Math.min(area.right, Math.max(x0 + 6, mPx));
+            }
+          }
           const yHi = yScale.getPixelForValue(z.high);
           const yLo = yScale.getPixelForValue(z.low);
           if (!Number.isFinite(yHi) || !Number.isFinite(yLo)) continue;
           const topY = Math.min(yHi, yLo);
           const boxH = Math.max(3, Math.abs(yLo - yHi));
           const isBull = z.dir === 'BULL';
-          ctx.fillStyle = isBull ? 'rgba(34, 197, 94, 0.14)' : 'rgba(244, 63, 94, 0.14)';
-          ctx.strokeStyle = isBull ? 'rgba(34, 197, 94, 0.65)' : 'rgba(244, 63, 94, 0.65)';
+          if (z.mitigated) {
+            ctx.fillStyle = isBull ? 'rgba(34, 197, 94, 0.05)' : 'rgba(244, 63, 94, 0.05)';
+            ctx.strokeStyle = isBull ? 'rgba(34, 197, 94, 0.28)' : 'rgba(244, 63, 94, 0.28)';
+            ctx.setLineDash([3, 3]);
+          } else {
+            ctx.fillStyle = isBull ? 'rgba(34, 197, 94, 0.14)' : 'rgba(244, 63, 94, 0.14)';
+            ctx.strokeStyle = isBull ? 'rgba(34, 197, 94, 0.65)' : 'rgba(244, 63, 94, 0.65)';
+            ctx.setLineDash([]);
+          }
           ctx.lineWidth = 1;
-          ctx.fillRect(x0, topY, area.right - x0, boxH);
-          ctx.strokeRect(x0, topY, area.right - x0, boxH);
-          ctx.fillStyle = isBull ? '#4ade80' : '#fb7185';
-          ctx.font = 'bold 10px Inter, system-ui, sans-serif';
-          ctx.textAlign = 'right';
-          ctx.fillText(`${isBull ? 'Bull OB' : 'Bear OB'} Q${z.quality} (${Number(z.low).toFixed(d)}–${Number(z.high).toFixed(d)})`, area.right - 6, topY + 11);
+          ctx.fillRect(x0, topY, x1 - x0, boxH);
+          ctx.strokeRect(x0, topY, x1 - x0, boxH);
+          ctx.setLineDash([]);
+          if (!z.mitigated) {
+            ctx.fillStyle = isBull ? '#4ade80' : '#fb7185';
+            ctx.font = 'bold 10px Inter, system-ui, sans-serif';
+            ctx.textAlign = 'right';
+            ctx.fillText(`${isBull ? 'Bull OB' : 'Bear OB'} Q${z.quality} (${Number(z.low).toFixed(d)}–${Number(z.high).toFixed(d)})`, area.right - 6, topY + 11);
+          }
         }
         ctx.restore();
       },
@@ -4976,8 +5033,8 @@ const RangeEmaUI = {
     const nearLevels = rawNearLevels.filter((v) => v >= focusLo - maxLevelReach && v <= focusHi + maxLevelReach);
     const yHi = Math.max(barHi, ...nearLevels);
     const yLo = Math.min(barLo, ...nearLevels);
-    const barSpan = (yHi - yLo) || 1;
-    const pad = barSpan * 0.06 || 1;
+    const barSpan = (yHi - yLo) || Math.max(Math.abs(yHi) * 0.002, 1e-4);
+    const pad = barSpan * 0.06;
     const self = this;
     const showSessions = inst.showSessionMarkers !== false && (inst.sessions || c.sessions);
     const barMs = this._barMs(times);
@@ -5863,7 +5920,7 @@ const RangeEmaUI = {
           zoom: {
             limits: {
               x: { min: 0, max: maxTotalX, minRange: 8 },
-              y: { min: 0, max: 500000, minRange: Math.max((savedYMax - savedYMin) * 0.03, 1) },
+              y: { min: 0, max: 500000, minRange: Math.max((savedYMax - savedYMin) * 0.03, Math.abs((savedYMax + savedYMin) / 2) * 0.0005, 1e-4) },
             },
             // Smooth plot drag-pan (X only until user manually scales Y-axis; Shift+drag to box-zoom)
             pan: {
