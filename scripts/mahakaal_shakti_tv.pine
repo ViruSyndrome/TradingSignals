@@ -1,0 +1,129 @@
+//@version=5
+indicator("TrendRunner · Mahakaal + Shakti OB (v5)", overlay=true, max_boxes_count=100, max_lines_count=100)
+
+// 01 · EMA & VOLATILITY BAND
+grpEma = "01 · EMA & VOLATILITY BAND"
+emaLen = input.int(30, "EMA Length", group=grpEma)
+atrLen = input.int(14, "ATR Period", group=grpEma)
+atrMult = input.float(1.5, "Vol Band ATR Mult", step=0.1, group=grpEma)
+
+ema30 = ta.ema(close, emaLen)
+atr14 = ta.atr(atrLen)
+emaCol = close >= ema30 ? color.new(#22c55e, 0) : color.new(#ef4444, 0)
+plot(ema30, "EMA 30", color=emaCol, linewidth=2)
+pUpper = plot(ema30 + atrMult * atr14, "Vol Upper", color=color.new(color.white, 75))
+pLower = plot(ema30 - atrMult * atr14, "Vol Lower", color=color.new(color.white, 75))
+fill(pUpper, pLower, color=color.new(color.white, 92), title="Volatility Band")
+
+// 02 · MARK FIB BOX (NSE 09:15-09:20 IST | Crypto/Gold 16:00-17:00 NY)
+grpFib = "02 · DAILY MARK FIB (0 / 0.44 / 0.50 / 0.56 / 1)"
+isCrypto = syminfo.type == "crypto" or str.contains(syminfo.ticker, "XAU")
+sessSpec = input.session("0915-0920", "India Mark Window (IST)", group=grpFib)
+nySessSpec = input.session("1600-1700", "Global Mark Window (America/New_York)", group=grpFib)
+
+inMark = isCrypto ? not na(time(timeframe.period, nySessSpec, "America/New_York")) : not na(time(timeframe.period, sessSpec, "Asia/Kolkata"))
+newMark = inMark and not inMark[1]
+var float fibHi = na
+var float fibLo = na
+if newMark
+    fibHi := high
+    fibLo := low
+else if inMark
+    fibHi := math.max(nz(fibHi, high), high)
+    fibLo := math.min(nz(fibLo, low), low)
+
+fibRange = fibHi - fibLo
+plot(fibHi, "Fib 1.0", color=color.new(#38bdf8, 35), style=plot.style_linebr)
+plot(fibLo + fibRange * 0.56, "Fib 0.56", color=color.new(#facc15, 55), style=plot.style_linebr)
+plot(fibLo + fibRange * 0.50, "Fib 0.50", color=color.new(#facc15, 20), style=plot.style_linebr)
+plot(fibLo + fibRange * 0.44, "Fib 0.44", color=color.new(#facc15, 55), style=plot.style_linebr)
+plot(fibLo, "Fib 0.0", color=color.new(#38bdf8, 35), style=plot.style_linebr)
+
+// 03 · FIRST RED BAR (skip opening mark candle)
+grpRed = "03 · FIRST RED BAR"
+showRed = input.bool(true, "Plot Session First Red Bar", group=grpRed)
+var bool waitRed = false
+var bool gotRed = false
+var float redHi = na
+var float redLo = na
+if not inMark and inMark[1]
+    waitRed := true
+    gotRed := false
+if showRed and waitRed and not gotRed and close < open
+    redHi := high
+    redLo := low
+    gotRed := true
+    waitRed := false
+plot(showRed ? redHi : na, "Red H", color=color.new(#f43f5e, 25), linewidth=2, style=plot.style_linebr)
+plot(showRed and not na(redHi) ? (redHi + redLo) * 0.5 : na, "Red 50%", color=color.new(#facc15, 45), style=plot.style_linebr)
+plot(showRed ? redLo : na, "Red L", color=color.new(#f43f5e, 25), linewidth=2, style=plot.style_linebr)
+
+// 04 · ORDER BLOCKS
+grpOb = "04 · ORDER BLOCKS"
+obEnable = input.bool(false, "Enable Order Block Detection", group=grpOb)
+obStrength = input.int(5, "Confirmed swing ob_strength", minval=2, group=grpOb)
+obOrigin = input.int(12, "Find ob_origin candle within bars", minval=2, group=grpOb)
+obAtrP = input.int(14, "Displacement ATR period", minval=5, group=grpOb)
+obMinBody = input.float(0.8, "Minimum break candle body / ATR", step=0.1, group=grpOb)
+obStrictSweep = input.bool(false, "Require ob_prior liquidity sweep (strict)", group=grpOb)
+obSweepWin = input.int(20, "Sweep detection window", minval=5, group=grpOb)
+obMaxFresh = input.int(3, "Maximum fresh OB per direction", minval=1, maxval=10, group=grpOb)
+
+obAtr = ta.atr(obAtrP)
+swHi = ta.pivothigh(high, obStrength, obStrength)
+swLo = ta.pivotlow(low, obStrength, obStrength)
+var float lastSwHi = na
+var float lastSwLo = na
+if not na(swHi)
+    lastSwHi := swHi
+if not na(swLo)
+    lastSwLo := swLo
+
+var box[] bullBoxes = array.new_box()
+var box[] bearBoxes = array.new_box()
+
+bodyAtr = obAtr > 0 ? math.abs(close - open) / obAtr : 0.0
+bullBreak = obEnable and not na(lastSwHi) and close > lastSwHi and bodyAtr >= obMinBody
+bearBreak = obEnable and not na(lastSwLo) and close < lastSwLo and bodyAtr >= obMinBody
+
+if bullBreak
+    swept = ta.lowest(low, 4) <= ta.lowest(low[1], obSweepWin)
+    if not obStrictSweep or swept
+        int idx = 1
+        for k = 1 to obOrigin
+            if close[k] < open[k]
+                idx := k
+                break
+        b = box.new(bar_index[idx], high[idx], bar_index, low[idx], bgcolor=color.new(#22c55e, 84), border_color=color.new(#22c55e, 30), extend=extend.right)
+        array.push(bullBoxes, b)
+        if array.size(bullBoxes) > obMaxFresh
+            box.delete(array.shift(bullBoxes))
+    lastSwHi := na
+
+if bearBreak
+    swept = ta.highest(high, 4) >= ta.highest(high[1], obSweepWin)
+    if not obStrictSweep or swept
+        int idx = 1
+        for k = 1 to obOrigin
+            if close[k] > open[k]
+                idx := k
+                break
+        b = box.new(bar_index[idx], high[idx], bar_index, low[idx], bgcolor=color.new(#f43f5e, 84), border_color=color.new(#f43f5e, 30), extend=extend.right)
+        array.push(bearBoxes, b)
+        if array.size(bearBoxes) > obMaxFresh
+            box.delete(array.shift(bearBoxes))
+    lastSwLo := na
+
+if obEnable
+    if array.size(bullBoxes) > 0
+        for i = array.size(bullBoxes) - 1 to 0
+            bx = array.get(bullBoxes, i)
+            if close < box.get_bottom(bx)
+                box.delete(bx)
+                array.remove(bullBoxes, i)
+    if array.size(bearBoxes) > 0
+        for i = array.size(bearBoxes) - 1 to 0
+            bx = array.get(bearBoxes, i)
+            if close > box.get_top(bx)
+                box.delete(bx)
+                array.remove(bearBoxes, i)

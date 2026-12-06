@@ -105,7 +105,7 @@ const RangeEmaUI = {
   activeTf() {
     const c = this.cfg();
     const inst = this.activeInstrument() || {};
-    const allowed = inst.timeframes || c.timeframes || ['5m', '15m', '30m', '1h'];
+    const allowed = inst.timeframes || c.timeframes || ['1m', '5m', '15m', '30m', '1h'];
     const tf = this.state.tf || c.workingTf || '15m';
     return allowed.includes(tf) ? tf : allowed[0];
   },
@@ -128,7 +128,7 @@ const RangeEmaUI = {
   setTf(tf) {
     const c = this.cfg();
     const inst = this.activeInstrument() || {};
-    const allowed = inst.timeframes || c.timeframes || ['5m', '15m', '30m', '1h'];
+    const allowed = inst.timeframes || c.timeframes || ['1m', '5m', '15m', '30m', '1h'];
     if (!allowed.includes(tf) || tf === this.activeTf()) return;
     this.state.tf = tf;
     this.state.chartPanOffset = 0;
@@ -178,7 +178,7 @@ const RangeEmaUI = {
         this.state.instrumentId = c.defaultInstrument || this.instruments()[0]?.id;
       }
       const inst = this.activeInstrument() || {};
-      const allowed = inst.timeframes || c.timeframes || ['5m', '15m', '30m', '1h'];
+      const allowed = inst.timeframes || c.timeframes || ['1m', '5m', '15m', '30m', '1h'];
       const savedTf = localStorage.getItem('trendrunner_rb_tf_v2');
       // Default to 15m (Sagar: mark previous swing high/low on 15m chart)
       if (savedTf && allowed.includes(savedTf)) {
@@ -646,7 +646,7 @@ const RangeEmaUI = {
       const need5m = tf !== '5m';
       const needPivotFetch = !!firstRedTf && tf !== firstRedTf;
       const needFib30m = tf === '1h' && mwMins < 60 && firstRedTf !== '30m';
-      const need1m = (typeof FibMagnet !== 'undefined');
+      const need1m = tf !== '1m' && (typeof FibMagnet !== 'undefined');
       const needWorkTf = tf !== workTf;
       const needEth4h = instUpperId === 'ETH' && tf !== '4h' && typeof AIRenkoSupertrend !== 'undefined';
       const pair = await Promise.allSettled([
@@ -676,7 +676,9 @@ const RangeEmaUI = {
       } else if (tf === '1h' && firstRedTf === '30m') {
         rawFib30m = rawPivot;
       }
-      if (need1m && pair[4]?.status === 'fulfilled') {
+      if (tf === '1m') {
+        raw1m = Array.isArray(raw) ? raw.slice(-50) : null;
+      } else if (need1m && pair[4]?.status === 'fulfilled') {
         raw1m = pair[4].value;
       }
       var rawWork = needWorkTf && pair[5]?.status === 'fulfilled' ? pair[5].value : null;
@@ -1670,6 +1672,59 @@ const RangeEmaUI = {
       document.getElementById('rbGuideModal')?.classList.add('open');
       document.body.classList.add('modal-open');
     });
+    document.getElementById('rbOpenObSettings')?.addEventListener('click', () => {
+      const ob = this._getObSettings();
+      const setVal = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
+      const setChk = (id, v) => { const el = document.getElementById(id); if (el) el.checked = !!v; };
+      setChk('obEnable', ob.enabled);
+      setVal('obStrength', ob.strength);
+      setVal('obOriginBars', ob.originBars);
+      setVal('obAtrPeriod', ob.atrPeriod);
+      setVal('obMinBodyAtr', ob.minBodyAtr);
+      setChk('obStrictSweep', ob.strictSweep);
+      setVal('obSweepWindow', ob.sweepWindow);
+      setVal('obMinQuality', ob.minQuality);
+      setVal('obMaxHistorical', ob.maxHistorical);
+      setVal('obMaxFresh', ob.maxFreshPerDir);
+      document.getElementById('rbObModal')?.classList.add('open');
+      document.body.classList.add('modal-open');
+    });
+    document.getElementById('closeObModal')?.addEventListener('click', () => {
+      document.getElementById('rbObModal')?.classList.remove('open');
+      document.body.classList.remove('modal-open');
+    });
+    document.getElementById('rbObModal')?.addEventListener('click', (e) => {
+      if (e.target.id === 'rbObModal') {
+        document.getElementById('rbObModal')?.classList.remove('open');
+        document.body.classList.remove('modal-open');
+      }
+    });
+    document.getElementById('obResetDefaults')?.addEventListener('click', () => {
+      const d = this._defaultObSettings();
+      this._saveObSettings(d);
+      document.getElementById('rbOpenObSettings')?.click();
+      this.render();
+    });
+    document.getElementById('obSaveBtn')?.addEventListener('click', () => {
+      const num = (id, fb) => { const v = Number(document.getElementById(id)?.value); return Number.isFinite(v) ? v : fb; };
+      const chk = (id) => !!document.getElementById(id)?.checked;
+      const d = this._defaultObSettings();
+      this._saveObSettings({
+        enabled: chk('obEnable'),
+        strength: Math.max(2, Math.min(20, Math.round(num('obStrength', d.strength)))),
+        originBars: Math.max(2, Math.min(50, Math.round(num('obOriginBars', d.originBars)))),
+        atrPeriod: Math.max(5, Math.min(50, Math.round(num('obAtrPeriod', d.atrPeriod)))),
+        minBodyAtr: Math.max(0.1, Math.min(5, num('obMinBodyAtr', d.minBodyAtr))),
+        strictSweep: chk('obStrictSweep'),
+        sweepWindow: Math.max(5, Math.min(100, Math.round(num('obSweepWindow', d.sweepWindow)))),
+        minQuality: Math.max(0, Math.min(100, Math.round(num('obMinQuality', d.minQuality)))),
+        maxHistorical: Math.max(10, Math.min(500, Math.round(num('obMaxHistorical', d.maxHistorical)))),
+        maxFreshPerDir: Math.max(1, Math.min(10, Math.round(num('obMaxFresh', d.maxFreshPerDir)))),
+      });
+      document.getElementById('rbObModal')?.classList.remove('open');
+      document.body.classList.remove('modal-open');
+      this.render();
+    });
     document.getElementById('closeGuideModal')?.addEventListener('click', () => {
       document.getElementById('rbGuideModal')?.classList.remove('open');
       document.body.classList.remove('modal-open');
@@ -2148,11 +2203,12 @@ const RangeEmaUI = {
             <button type="button" class="rb-tf-btn${this.state.chartMode === 'renko' ? ' active' : ''}" data-rb-chart-mode="renko" title="Optional chart view only — not an ENTER signal">🧱 Renko View</button>
           </div>
           <div class="rb-tf-group" role="group" aria-label="Chart timeframe">
-            ${(r.instrument?.timeframes || c.timeframes || ['5m', '15m', '30m', '1h']).map((t) =>
+            ${(r.instrument?.timeframes || c.timeframes || ['1m', '5m', '15m', '30m', '1h']).map((t) =>
               `<button type="button" class="rb-tf-btn${t === this.activeTf() ? ' active' : ''}" data-rb-tf="${t}">${t}</button>`
             ).join('')}
           </div>
           <div class="rb-zoom-group" role="group" aria-label="Desk rules">
+            <button type="button" class="rb-zoom-btn" id="rbOpenObSettings" style="${this._getObSettings().enabled ? 'border-color:#22c55e;color:#4ade80;' : 'border-color:#64748b;color:#cbd5e1;'}display:inline-flex;align-items:center;gap:4px;" title="04 — Order Blocks Settings">🧱 OB${this._getObSettings().enabled ? ' ON' : ''}</button>
             <button type="button" class="rb-zoom-btn" id="rbOpenGuide" style="border-color:#38bdf8;color:#38bdf8;display:inline-flex;align-items:center;gap:4px;" title="Open Desk Rules & FAQ">📖 Rules &amp; FAQ</button>
           </div>
         </div>
@@ -3878,6 +3934,199 @@ const RangeEmaUI = {
     };
   },
 
+  _defaultObSettings() {
+    return {
+      enabled: false,
+      strength: 5,
+      originBars: 12,
+      atrPeriod: 14,
+      minBodyAtr: 0.8,
+      strictSweep: false,
+      sweepWindow: 20,
+      minQuality: 65,
+      maxHistorical: 180,
+      maxFreshPerDir: 3,
+    };
+  },
+
+  _getObSettings() {
+    const d = this._defaultObSettings();
+    try {
+      const raw = localStorage.getItem('trendrunner_ob_settings_v1');
+      if (!raw) return d;
+      return { ...d, ...JSON.parse(raw) };
+    } catch (_) {
+      return d;
+    }
+  },
+
+  _saveObSettings(cfg) {
+    try {
+      localStorage.setItem('trendrunner_ob_settings_v1', JSON.stringify(cfg));
+    } catch (_) {}
+  },
+
+  _detectOrderBlocks(bars, cfg) {
+    if (!cfg?.enabled || !Array.isArray(bars) || bars.length < 30) return [];
+    const n = bars.length;
+    const L = Math.max(2, cfg.strength || 5);
+    const originLim = Math.max(2, cfg.originBars || 12);
+    const atrP = Math.max(5, cfg.atrPeriod || 14);
+    const minBodyAtr = Math.max(0.1, cfg.minBodyAtr || 0.8);
+    const sweepWin = Math.max(5, cfg.sweepWindow || 20);
+    const minQual = Math.max(0, cfg.minQuality || 65);
+    const maxHist = Math.max(10, cfg.maxHistorical || 180);
+    const maxFresh = Math.max(1, cfg.maxFreshPerDir || 3);
+
+    const atr = new Array(n).fill(0);
+    let trSum = 0;
+    for (let i = 0; i < n; i++) {
+      const tr = i === 0
+        ? (bars[i].h - bars[i].l)
+        : Math.max(bars[i].h - bars[i].l, Math.abs(bars[i].h - bars[i - 1].c), Math.abs(bars[i].l - bars[i - 1].c));
+      if (i < atrP) {
+        trSum += tr;
+        atr[i] = trSum / (i + 1);
+      } else {
+        atr[i] = (atr[i - 1] * (atrP - 1) + tr) / atrP;
+      }
+    }
+
+    let lastSwHi = null;
+    let lastSwLo = null;
+    const zones = [];
+
+    for (let i = L * 2; i < n; i++) {
+      const pIdx = i - L;
+      let isSwHi = true;
+      let isSwLo = true;
+      for (let k = pIdx - L; k <= pIdx + L; k++) {
+        if (k === pIdx) continue;
+        if (bars[k].h > bars[pIdx].h) isSwHi = false;
+        if (bars[k].l < bars[pIdx].l) isSwLo = false;
+      }
+      if (isSwHi) lastSwHi = { idx: pIdx, price: bars[pIdx].h };
+      if (isSwLo) lastSwLo = { idx: pIdx, price: bars[pIdx].l };
+
+      const b = bars[i];
+      const curAtr = atr[i] || (b.h - b.l) || 1;
+      const body = Math.abs(b.c - b.o);
+      const bodyRatio = body / curAtr;
+
+      if (lastSwHi && b.c > lastSwHi.price && bodyRatio >= minBodyAtr) {
+        let swept = false;
+        const swStart = Math.max(0, i - sweepWin);
+        let priorLow = Infinity;
+        for (let k = swStart; k < i - 1; k++) if (bars[k].l < priorLow) priorLow = bars[k].l;
+        for (let k = Math.max(0, i - 4); k <= i; k++) if (bars[k].l <= priorLow) swept = true;
+        if (!cfg.strictSweep || swept) {
+          let obIdx = -1;
+          for (let k = i - 1; k >= Math.max(0, i - originLim); k--) {
+            if (bars[k].c < bars[k].o) { obIdx = k; break; }
+          }
+          if (obIdx < 0) {
+            obIdx = i - 1;
+            for (let k = i - 1; k >= Math.max(0, i - originLim); k--) {
+              if (bars[k].l < bars[obIdx].l) obIdx = k;
+            }
+          }
+          const ob = bars[obIdx];
+          const dispScore = Math.min(45, (bodyRatio / minBodyAtr) * 25);
+          const cleanScore = (ob.c < ob.o ? 25 : 10) + (swept ? 30 : 15);
+          const qual = Math.round(Math.min(100, dispScore + cleanScore));
+          if (qual >= minQual) {
+            zones.push({ dir: 'BULL', idx: obIdx, t: ob.t, high: ob.h, low: ob.l, quality: qual, mitigated: false });
+          }
+        }
+        lastSwHi = null;
+      }
+
+      if (lastSwLo && b.c < lastSwLo.price && bodyRatio >= minBodyAtr) {
+        let swept = false;
+        const swStart = Math.max(0, i - sweepWin);
+        let priorHigh = -Infinity;
+        for (let k = swStart; k < i - 1; k++) if (bars[k].h > priorHigh) priorHigh = bars[k].h;
+        for (let k = Math.max(0, i - 4); k <= i; k++) if (bars[k].h >= priorHigh) swept = true;
+        if (!cfg.strictSweep || swept) {
+          let obIdx = -1;
+          for (let k = i - 1; k >= Math.max(0, i - originLim); k--) {
+            if (bars[k].c > bars[k].o) { obIdx = k; break; }
+          }
+          if (obIdx < 0) {
+            obIdx = i - 1;
+            for (let k = i - 1; k >= Math.max(0, i - originLim); k--) {
+              if (bars[k].h > bars[obIdx].h) obIdx = k;
+            }
+          }
+          const ob = bars[obIdx];
+          const dispScore = Math.min(45, (bodyRatio / minBodyAtr) * 25);
+          const cleanScore = (ob.c > ob.o ? 25 : 10) + (swept ? 30 : 15);
+          const qual = Math.round(Math.min(100, dispScore + cleanScore));
+          if (qual >= minQual) {
+            zones.push({ dir: 'BEAR', idx: obIdx, t: ob.t, high: ob.h, low: ob.l, quality: qual, mitigated: false });
+          }
+        }
+        lastSwLo = null;
+      }
+    }
+
+    const trimmed = zones.slice(-maxHist);
+    for (const z of trimmed) {
+      for (let k = z.idx + 1; k < n; k++) {
+        if (z.dir === 'BULL' && bars[k].c < z.low) { z.mitigated = true; break; }
+        if (z.dir === 'BEAR' && bars[k].c > z.high) { z.mitigated = true; break; }
+      }
+    }
+    const freshBull = trimmed.filter((z) => !z.mitigated && z.dir === 'BULL').slice(-maxFresh);
+    const freshBear = trimmed.filter((z) => !z.mitigated && z.dir === 'BEAR').slice(-maxFresh);
+    return [...freshBull, ...freshBear];
+  },
+
+  _orderBlockPlugin() {
+    return {
+      id: 'rbOrderBlocks',
+      afterDatasetsDraw(chart) {
+        const zones = chart.$rbOrderBlocks;
+        if (!Array.isArray(zones) || !zones.length) return;
+        const xScale = chart.scales.x;
+        const yScale = chart.scales.y;
+        const area = chart.chartArea;
+        if (!xScale || !yScale || !area) return;
+        const times = chart.$rbTimes || [];
+        const ctx = chart.ctx;
+        const d = chart.$rbDecimals ?? 2;
+        ctx.save();
+        for (const z of zones) {
+          let x0 = area.left;
+          if (times.length && z.t != null) {
+            const idx = times.findIndex((t) => t >= z.t - 1000);
+            if (idx >= 0) {
+              const px = xScale.getPixelForValue(idx);
+              if (Number.isFinite(px)) x0 = Math.max(area.left, px);
+            }
+          }
+          if (x0 >= area.right) continue;
+          const yHi = yScale.getPixelForValue(z.high);
+          const yLo = yScale.getPixelForValue(z.low);
+          if (!Number.isFinite(yHi) || !Number.isFinite(yLo)) continue;
+          const topY = Math.min(yHi, yLo);
+          const boxH = Math.max(3, Math.abs(yLo - yHi));
+          const isBull = z.dir === 'BULL';
+          ctx.fillStyle = isBull ? 'rgba(34, 197, 94, 0.14)' : 'rgba(244, 63, 94, 0.14)';
+          ctx.strokeStyle = isBull ? 'rgba(34, 197, 94, 0.65)' : 'rgba(244, 63, 94, 0.65)';
+          ctx.lineWidth = 1;
+          ctx.fillRect(x0, topY, area.right - x0, boxH);
+          ctx.strokeRect(x0, topY, area.right - x0, boxH);
+          ctx.fillStyle = isBull ? '#4ade80' : '#fb7185';
+          ctx.font = 'bold 10px Inter, system-ui, sans-serif';
+          ctx.textAlign = 'right';
+          ctx.fillText(`${isBull ? 'Bull OB' : 'Bear OB'} Q${z.quality} (${Number(z.low).toFixed(d)}–${Number(z.high).toFixed(d)})`, area.right - 6, topY + 11);
+        }
+        ctx.restore();
+      },
+    };
+  },
+
   /**
    * Dr. Devendra Pratap Singh Setup 3: 30m 5 EMA Rubber Band overlay (Barricade & 30m 5 EMA Target).
    */
@@ -4366,7 +4615,7 @@ const RangeEmaUI = {
     // Crisp TradingView/Binance-style candle density; ◀ ▶ buttons and pinch allow smooth scrub
     const wantDesktop = (c.chartBars && c.chartBars[tf]) || 100;
     const wantMobile = (c.chartBarsMobile && c.chartBarsMobile[tf])
-      || ({ '5m': 56, '15m': 48, '30m': 48, '1h': 42 }[tf] || 48);
+      || ({ '1m': 60, '5m': 56, '15m': 48, '30m': 48, '1h': 42 }[tf] || 48);
     const want = compact ? wantMobile : wantDesktop;
     const seriesCap = Math.max(want * 3, 360);
     const o = row.readout;
@@ -5106,6 +5355,7 @@ const RangeEmaUI = {
         this._advancedFibPlugin(),
         this._pobPlugin(),
         this._setup3Plugin(),
+        this._orderBlockPlugin(),
         this._candlePlugin(),
         this._sessionPlugin(),
         this._levelTagsPlugin(),
@@ -5750,6 +6000,7 @@ const RangeEmaUI = {
       this._chart.$rbPobReject = (pobLive && sessionOk) ? pob : null;
     }
     this._chart.$rbSetup3 = o.setup3 || o.playbook?.setup3 || null;
+    this._chart.$rbOrderBlocks = isRenkoMode ? [] : this._detectOrderBlocks(bars, this._getObSettings());
     this._chart.$rbLevelTags = levelTags;
     this._chart.$rbCompact = compact;
     this._chart.$rbUI = this;

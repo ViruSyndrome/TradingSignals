@@ -81,7 +81,7 @@ app.get('/api/dhan/ohlc', async (req, res) => {
         if (daysBack > 0) {
           const toMs = Date.now();
           const fromMs = toMs - Math.min(90, daysBack) * 86400000;
-          const apiInt = interval === '1h' || interval === '60' ? '60' : interval === '5m' || interval === '5' ? '5' : '15';
+          const apiInt = interval === '1h' || interval === '60' ? '60' : interval === '5m' || interval === '5' ? '5' : (interval === '1m' || interval === '1') ? '1' : '15';
           return dhan.getIntradayRange({
             securityId: instrument.dhanSecurityId,
             exchangeSegment: instrument.dhanExchangeSegment,
