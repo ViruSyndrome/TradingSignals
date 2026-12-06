@@ -196,3 +196,17 @@ We upgraded the validator with two additional modes:
 - **156-Day Binance (`BTCUSDT` & `XAUUSDT` `15m`, `15,000` bars, `0.09%` RT fees):**
   - All 5 mechanical `15m` ST-flip exit plans lost (`PF 0.38–0.64`) due to `121–325` trades in 15m chop.
   - **Inference:** Keep **`manual-binance-manager`** for exits (which made `+$46.29` gross Dec 1–4 with discretionary entries) and **never** automate `15m` ST flips on Binance; cut trade frequency to `2–4`/day at `20×–25×`. On NIFTY, **`ST(10,3) + EMA 30 Slope + 0.4–1.8× ATR` + `Mode B` fast lock** is the clear structural winner.
+
+
+### Dec 6, 2026 — Volume Profile Multi-TF Research & TrendRunner UI Overhaul
+- **Volume Profile 3-Strategy Multi-Timeframe Backtest (`Row Size = 60`, `VA = 70%`, Prior-Day Session, `2R` TP, Zero Lookahead):**
+  - **24/7 Crypto & Gold (`BTCUSDT`, `ETHUSDT`, `XAUUSDT` across `5m/15m/30m/1h/4h`):** Combined system lost across every timeframe (`PF 0.30–0.74`). `S2 VA Reversal` was run over on trends (`PF 0.18–0.74`). Only `S3 VA Breakout + Pullback + BOS` on `XAUUSDT 15m/30m` (`PF 1.28` / `1.19`) and `BTCUSDT 5m` (`PF 1.17`) were mildly positive.
+  - **India Indices (`NIFTY` `233d`, `SENSEX` `242d`, Intraday `09:20–15:15 IST`, EOD flat):** Combined `ALL` lost (`PF 0.50–0.93`). However, **`NIFTY` `S2 VA Reversal` standalone** was profitable on **`5m` (`44.4%` WR, `PF 1.17`, `+482 pts` / `+₹31,310`)** and **`15m` (`51.6%` WR, `PF 1.18`, `+399 pts` / `+₹25,925`)** — overnight holding failed (`PF 0.72`).
+- **TrendRunner UI & Chart Engine Upgrades (`10cd206`..`7535e8d`):**
+  - **Added `1m` Charts** across all instruments (`js/config.js`, `server.js` `/api/dhan/ohlc` `1m` mapping, `js/range_ema_ui.js`).
+  - **Added `04 — ORDER BLOCKS` (`🧱 OB`):** Swing-displacement Order Block detector (`ob_strength: 5`, `origin: 12`, `ATR: 14`, `body/ATR >= 0.8`, optional `strictSweep: 20`, `minQuality: 65`, `maxHistorical: 180`, `maxFresh: 3`, plus **`Show mitigated (past) OBs`** dashed history toggle).
+  - **Added `⚡ POWER MATRIX` Top-Right HUD:** Live 5-row confluence readout (`EMA30`, `INT`, `OB`, `BIAS`, `RISK`).
+  - **Fixed `CLUSDT` / `NATGASUSDT` Y-Axis Squashing:** Replaced hardcoded `1` / `0.5` `minRange` floors in `zoom.limits.y` and `_bindCanvasAxisInteractions` with price-proportional `Math.max(refPrice * 0.0005, 1e-4)`.
+  - **Project-Safe Smart Refresh:** Binance tabs refresh every **`8s`**, Dhan tabs stay at **`30s`** (backed by `45s` `/api/dhan/ohlc` cache), and background tabs pause via `document.hidden`.
+  - **Terminology Standardization:** Renamed `Shakti` → **`Power`**, `Paramshakti` → **`Ultimate Power`**, `Mahakaal` → **`Zenith`**, `Trikal` → **`Time Trio`**.
+  - **TradingView Companion (`scripts/mahakaal_shakti_tv.pine`):** Ready-to-paste Pine Script v5 plotting `EMA 30 ± 1.5× ATR`, Mark Fibs, First Red Bar, and `04 — Order Blocks`.

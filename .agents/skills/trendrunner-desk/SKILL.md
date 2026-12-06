@@ -12,9 +12,10 @@ description: >-
 ## 1. Live 5-Market Architecture
 TrendRunner tracks **5 markets** (`js/config.js`, `index.html`):
 - **Crypto (Binance USD-M Futures, 24/7, One-Way Mode):** `BTC` (`BTCUSDT`), `ETH` (`ETHUSDT`)
-- **Bullion (Binance USD-M Futures, Chart/Mahakaal Desk):** `XAU` (`XAUUSD` · `XAUUSDT`, `firstRedTf: '30m'`, `EMA 30` + `±1.5× ATR(14)` Vol Band)
-- **India (Dhan Official API, Mon–Fri `09:15–15:30 IST`):** `NIFTY` (`^NSEI`, `IDX_I/13`, `NSE_FNO`, lot `65`), `SENSEX` (`^BSESN`, `IDX_I/51`, `BSE_FNO`, lot `20`)
-- **Retired / Removed (do NOT re-add):** `BANKNIFTY`, `CRUDEOIL`, `NG`, `ha-cci-dhan-paper`, `nov6-nifty-track1`.
+- **Bullion & Energy (Binance USD-M Futures, Chart/Zenith Desk):** `XAU` (`XAUUSD` · `XAUUSDT`), `CRUDE` (`CLUSDT`), `NATGAS` (`NATGASUSDT`) — `firstRedTf: '30m'`, `EMA 30` + `±1.5× ATR(14)` Vol Band, `1m / 5m / 15m / 30m / 1h` charts (`8s` UI refresh).
+- **India (Dhan Official API, Mon–Fri `09:15–15:30 IST`):** `NIFTY` (`^NSEI`, `IDX_I/13`, `NSE_FNO`, lot `65`), `SENSEX` (`^BSESN`, `IDX_I/51`, `BSE_FNO`, lot `20`) — `1m / 5m / 15m / 30m / 1h` charts (`30s` UI refresh backed by `45s` server cache).
+- **UI Terminology & Tools:** `Power` (`⚡ POWER MATRIX`), `Ultimate Power`, `Zenith` (formerly Mahakaal), `Time Trio` (formerly Trikal), and `🧱 OB` (`04 — Order Blocks` overlay + `Show mitigated (past) OBs`). TradingView Pine v5 companion: `scripts/mahakaal_shakti_tv.pine`.
+- **Note on Live Fleet:** As of Dec 4–6, 2026, all autonomous bots (`ai-renko-nifty-paper`, `ai-renko-sensex-live`, `patrick-nifty-paper`, `ha-cci-btc-trader`, `ai-renko-eth-trader`, `sweetspot-nifty-paper`, `redbar-trade1-paper`, `ha-cci-dhan-paper`, `nov6-nifty-track1`, `redbar-advanced-paper`, `xau-1h-st-paper`, `binance-4h-airenko-paper`) run in paper/signal mode (`AUTO_TRADE=false`) while `manual-redbar-manager` and `manual-binance-manager` remain live for manual exits.
 
 ---
 
