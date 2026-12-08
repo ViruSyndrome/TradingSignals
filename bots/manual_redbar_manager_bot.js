@@ -222,6 +222,11 @@ function evaluateManualRedBarStep(m, { spot, optLtp, fr, lastClosed5m, istMins }
       m.spotFloor = newFloor;
       changed = true;
     }
+    if (!m.tp2Done && m.lots === 1) {
+      m.tp2Done = true;
+      actions.push({ type: 'FULL_EXIT', lots: 1, reason: 'TP_2X_FULL', step: m.maxStep });
+      return { actions, changed };
+    }
     if (!m.tp2Done && m.lots >= 2) {
       const sellLots = m.initialLots === 2
         ? 1
