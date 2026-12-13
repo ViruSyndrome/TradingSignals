@@ -68,6 +68,7 @@ module.exports = {
         AI_RENKO_ADX_FILTER: 'false',
         AI_RENKO_LOCK_TRIG: '66.66',
         AI_RENKO_LOCK_FLOOR: '25',
+        AI_RENKO_B_CAP_SL: '150',
         AI_RENKO_C_TRIG: '40',
         AI_RENKO_C_FLOOR: '18',
         AI_RENKO_C_CAP_SL: '80',

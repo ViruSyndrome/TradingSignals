@@ -39,6 +39,9 @@ const MODE_B_TRIGGER_PTS = Number(process.env.AI_RENKO_LOCK_TRIG || (SYM === 'SE
 const MODE_B_LOCK_PTS = Number(process.env.AI_RENKO_LOCK_FLOOR || (SYM === 'SENSEX' ? 90 : 25.0));
 const MODE_B_TRIGGER_PCT = Number(process.env.AI_RENKO_LOCK_TRIG_PCT || 0);
 const MODE_B_LOCK_PCT = Number(process.env.AI_RENKO_LOCK_FLOOR_PCT || 0);
+const MODE_B_CAP_SL_RAW = Number(process.env.AI_RENKO_B_CAP_SL || 0);
+const MODE_B_CAP_SL_PTS = MODE_B_CAP_SL_RAW > 0 ? MODE_B_CAP_SL_RAW : Infinity;
+const MODE_B_CAP_SL_PCT = Number(process.env.AI_RENKO_B_CAP_SL_PCT || 0);
 
 // Mode C Hybrid Smart-Lock + Tail-Risk Cap + Theta Guard + 5x ATR Trail + Stage 3 Blow-Off Trail:
 const MODE_C_TRIGGER_PTS = Number(process.env.AI_RENKO_C_TRIG || (SYM === 'SENSEX' ? 400 : 120.0));
@@ -210,6 +213,7 @@ function makeDefaultBotState() {
       adxThreshold: ADX_THRESHOLD,
       modeBTriggerPts: MODE_B_TRIGGER_PTS,
       modeBLockPts: MODE_B_LOCK_PTS,
+      modeBCapSlPts: Number.isFinite(MODE_B_CAP_SL_PTS) ? MODE_B_CAP_SL_PTS : null,
       modeCTriggerPts: MODE_C_TRIGGER_PTS,
       modeCLockPts: MODE_C_LOCK_PTS,
       modeCCapSlPts: MODE_C_CAP_SL_PTS,
@@ -323,12 +327,13 @@ const PROTECTED_MODES = [
     key: 'modeB',
     tag: '[MODE B - 70% WR Lock]',
     lockTag: '[MODE B - Profit Lock]',
-    entryLabel: `Mode B (+${MODE_B_TRIGGER_PTS}p -> +${MODE_B_LOCK_PTS}p)`,
+    entryLabel: `Mode B (+${MODE_B_TRIGGER_PTS}p -> +${MODE_B_LOCK_PTS}p${Number.isFinite(MODE_B_CAP_SL_PTS) ? `, Cap -${MODE_B_CAP_SL_PTS}p` : ''})`,
     trig: MODE_B_TRIGGER_PTS,
     floor: MODE_B_LOCK_PTS,
     trigPct: MODE_B_TRIGGER_PCT,
     floorPct: MODE_B_LOCK_PCT,
-    capSl: Infinity,
+    capSl: MODE_B_CAP_SL_PTS,
+    capSlPct: MODE_B_CAP_SL_PCT,
   },
   {
     key: 'modeC',
