@@ -96,6 +96,17 @@ function getBotOwnedBinanceSlice(symbol) {
   return { side: null, qty: 0 };
 }
 
+const BE_FEE_PCT = 0.0022; // 0.22% cushion covers 0.10% RT taker fee + slippage
+
+function capRedBarForGrid(fr, entryPx) {
+  if (!fr || !(fr.high > fr.low) || !(entryPx > 0)) return fr;
+  const H = fr.high - fr.low;
+  const maxH = entryPx * 0.025;
+  if (H <= maxH) return fr;
+  const mid = (fr.high + fr.low) / 2;
+  return { ...fr, high: +(mid + maxH / 2).toFixed(4), low: +(mid - maxH / 2).toFixed(4) };
+}
+
 function targetLevel(fr, side, k) {
   const H = Math.max(1e-4, fr.high - fr.low);
   return +(side === 'LONG' ? fr.high + k * H : fr.low - k * H).toFixed(4);
@@ -175,7 +186,7 @@ function evaluateBinanceRedBarStep(m, { price, fr, lastClosed5m, minQty = 0.001,
   const stepsGained = m.maxStep - (m.startStep || 0);
   let justArmedBe = false;
   if (stepsGained >= 1 && !m.beArmed && m.entryPrice > 0) {
-    const bePrice = side === 'LONG' ? m.entryPrice * 1.0012 : m.entryPrice * 0.9988;
+    const bePrice = side === 'LONG' ? m.entryPrice * (1 + BE_FEE_PCT) : m.entryPrice * (1 - BE_FEE_PCT);
     const pastBe = side === 'LONG' ? price > bePrice : price < bePrice;
     if (pastBe) {
       m.beArmed = true;
@@ -210,7 +221,7 @@ function evaluateBinanceRedBarStep(m, { price, fr, lastClosed5m, minQty = 0.001,
   }
 
   if (m.beArmed && !justArmedBe && m.entryPrice > 0) {
-    const bePrice = side === 'LONG' ? m.entryPrice * 1.0012 : m.entryPrice * 0.9988;
+    const bePrice = side === 'LONG' ? m.entryPrice * (1 + BE_FEE_PCT) : m.entryPrice * (1 - BE_FEE_PCT);
     const hitBe = side === 'LONG' ? price <= bePrice : price >= bePrice;
     if (hitBe) {
       actions.push({ type: 'FULL_EXIT', qty: m.qty, reason: 'BE_FEE_LOCK' });
@@ -274,11 +285,12 @@ async function pollOnce(trader, state) {
 
     const ctx = await getSymbolContext(sym);
     let m = state.managed[sym];
-    const activeFr = ctx?.fr || (m?.frHigh > m?.frLow ? { high: m.frHigh, low: m.frLow } : null);
-    if (!activeFr) continue;
+    const rawFr = ctx?.fr || (m?.frHigh > m?.frLow ? { high: m.frHigh, low: m.frLow } : null);
+    if (!rawFr) continue;
 
     const markPx = parseFloat(row?.markPrice || 0) || (await trader.getMarkPrice(sym));
     const entryPx = parseFloat(row?.entryPrice || markPx);
+    const activeFr = capRedBarForGrid(rawFr, entryPx);
     const filters = await trader.getExchangeFilters(sym);
     const H = Math.max(1e-4, activeFr.high - activeFr.low);
 
@@ -352,7 +364,7 @@ async function pollOnce(trader, state) {
       const guard = m.trailFloor != null
         ? `Trail $${m.trailFloor}`
         : m.beArmed
-          ? `BE $${(m.side === 'LONG' ? m.entryPrice * 1.0012 : m.entryPrice * 0.9988).toFixed(2)}`
+          ? `BE $${(m.side === 'LONG' ? m.entryPrice * (1 + BE_FEE_PCT) : m.entryPrice * (1 - BE_FEE_PCT)).toFixed(2)}`
           : `5m close ${m.side === 'LONG' ? '<' : '>'} $${optionBSlLevel(m, activeFr)}`;
       await notify(
         `📊 ${sym} ${m.side} (${m.qty}) | Entry $${m.entryPrice} → $${markPx} (${upnl >= 0 ? '+' : ''}$${upnl.toFixed(2)})\n` +

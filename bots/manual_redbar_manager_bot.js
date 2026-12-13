@@ -36,6 +36,7 @@ const {
 } = require('../js/futures_bot_runtime.js');
 
 const BOT_NAME = 'MANUAL_REDBAR_MGR';
+const BE_CUSHION_RS = Math.max(0, Number(process.env.MANUAL_REDBAR_BE_CUSHION_RS || 2.0));
 const STATE_PATH = path.join(__dirname, 'state_manual_redbar_mgr.json');
 const BOT_STATE_FILES = [
   path.join(__dirname, 'state_ai_renko_st.json'),
@@ -205,7 +206,7 @@ function evaluateManualRedBarStep(m, { spot, optLtp, fr, lastClosed5m, istMins }
 
   // 2. Arm BE & lot-aware partial TP ONLY after advancing past startStep (never on the entry bar itself)
   const stepsGained = m.maxStep - (m.startStep || 0);
-  if (stepsGained >= 1 && !m.beArmed) {
+  if (stepsGained >= 1 && !m.beArmed && (!(optLtp > 0 && m.entryOpt > 0) || optLtp > m.entryOpt + BE_CUSHION_RS)) {
     m.beArmed = true;
     changed = true;
     if (m.initialLots >= 3 && !m.tp1Done && m.lots > 1) {
@@ -248,7 +249,7 @@ function evaluateManualRedBarStep(m, { spot, optLtp, fr, lastClosed5m, istMins }
     }
   }
 
-  if (m.beArmed && optLtp > 0 && m.entryOpt > 0 && optLtp <= m.entryOpt) {
+  if (m.beArmed && optLtp > 0 && m.entryOpt > 0 && optLtp <= m.entryOpt + BE_CUSHION_RS) {
     actions.push({ type: 'FULL_EXIT', lots: m.lots, reason: 'BE_OPT_LOCK' });
     return { actions, changed };
   }
@@ -407,7 +408,7 @@ async function pollOnce(dhan, state) {
       await notify(
         `🎯 ${p.tradingSymbol} hit +${m.maxStep}× (${targetLevelForPos(m, ctx.fr, m.maxStep)})!\n` +
         `Next: +${nextK}× @ ${nextLvl} (${dist}p away) | Opt LTP: ${optLtp > 0 ? `₹${optLtp.toFixed(1)}` : 'N/A'}\n` +
-        `BE Lock: ${m.beArmed ? `₹${m.entryOpt.toFixed(1)} ✅` : 'Pending +1×'} | Spot Trail: ${m.spotFloor || 'None'}`
+        `BE Lock: ${m.beArmed ? `₹${(m.entryOpt + BE_CUSHION_RS).toFixed(1)} ✅` : 'Pending +1×'} | Spot Trail: ${m.spotFloor || 'None'}`
       );
     } else if (actions.length === 0 && ctx.lastClosed5m && ctx.lastClosed5m.t > (m.lastStatusBarTs || 0)) {
       m.lastStatusBarTs = ctx.lastClosed5m.t;
@@ -419,7 +420,7 @@ async function pollOnce(dhan, state) {
       const slLine = m.spotFloor != null
         ? `Spot Trail ${m.spotFloor}`
         : m.beArmed
-          ? `Opt BE ₹${m.entryOpt.toFixed(1)}`
+          ? `Opt BE ₹${(m.entryOpt + BE_CUSHION_RS).toFixed(1)}`
           : `5m close ${p.side === 'LONG' ? '<' : '>'} ${optionBSlLevel(m, ctx.fr)}`;
       await notify(
         `📊 ${p.tradingSymbol} (${p.lots} lot${p.lots > 1 ? 's' : ''}) | Opt: ₹${m.entryOpt.toFixed(1)} → ${optLtp > 0 ? `₹${optLtp.toFixed(1)}` : 'N/A'} (${pnlTxt})\n` +
