@@ -48,10 +48,25 @@ app.get('/health', (req, res) => {
   });
 });
 
-/** Desk/browser + shared PM2 bot proxy for Dhan OHLC (keys stay on server; 45s cache + in-flight dedupe prevents 429s). */
+/** Desk/browser + shared PM2 bot proxy for Dhan OHLC (keys stay on server; 45s cache + serialized queue + stale-while-revalidate prevents 429s). */
 const _dhanOhlcCache = new Map();
 const _dhanOhlcInflight = new Map();
 const DHAN_OHLC_CACHE_MS = Math.max(10_000, Number(process.env.DHAN_OHLC_CACHE_MS || 45_000));
+const DHAN_OHLC_STALE_MS = Math.max(DHAN_OHLC_CACHE_MS, Number(process.env.DHAN_OHLC_STALE_MS || 120_000));
+const DHAN_OHLC_QUEUE_GAP_MS = Math.max(200, Number(process.env.DHAN_OHLC_QUEUE_GAP_MS || 400));
+
+let _dhanQueueTail = Promise.resolve();
+let _dhanLastRunAt = 0;
+function enqueueDhanOhlc(fn) {
+  const run = _dhanQueueTail.then(async () => {
+    const waitMs = Math.max(0, DHAN_OHLC_QUEUE_GAP_MS - (Date.now() - _dhanLastRunAt));
+    if (waitMs > 0) await new Promise((r) => setTimeout(r, waitMs));
+    _dhanLastRunAt = Date.now();
+    return fn();
+  });
+  _dhanQueueTail = run.catch(() => {});
+  return run;
+}
 
 app.get('/api/dhan/ohlc', async (req, res) => {
   try {
@@ -65,23 +80,26 @@ app.get('/api/dhan/ohlc', async (req, res) => {
       dhanInstrument: String(req.query.instrument || 'INDEX'),
     };
     const interval = String(req.query.interval || '15m');
+    const apiInt = (interval === '1h' || interval === '60') ? '60'
+      : (interval === '5m' || interval === '5') ? '5'
+        : (interval === '1m' || interval === '1') ? '1' : '15';
     const daysBack = Number(req.query.daysBack || 0);
     const limit = Math.min(2000, Math.max(50, Number(req.query.limit) || 500));
-    const cacheKey = `${instrument.dhanSecurityId}|${instrument.dhanExchangeSegment}|${instrument.dhanInstrument}|${interval}|${daysBack > 0 ? `d${daysBack}` : `l${limit}`}`;
+    const cacheKey = `${instrument.dhanSecurityId}|${instrument.dhanExchangeSegment}|${instrument.dhanInstrument}|${apiInt}|${daysBack > 0 ? `d${daysBack}` : `l${limit}`}`;
 
     const cached = _dhanOhlcCache.get(cacheKey);
-    if (cached && (Date.now() - cached.ts) < DHAN_OHLC_CACHE_MS) {
+    const ageMs = cached ? (Date.now() - cached.ts) : Infinity;
+    if (cached && ageMs < DHAN_OHLC_CACHE_MS) {
       return res.json({ ok: true, rows: cached.rows, count: cached.rows.length, securityId: instrument.dhanSecurityId, interval, cached: true });
     }
 
     let pending = _dhanOhlcInflight.get(cacheKey);
     if (!pending) {
       const dhan = createDhanClient();
-      pending = (async () => {
+      pending = enqueueDhanOhlc(async () => {
         if (daysBack > 0) {
           const toMs = Date.now();
           const fromMs = toMs - Math.min(90, daysBack) * 86400000;
-          const apiInt = interval === '1h' || interval === '60' ? '60' : interval === '5m' || interval === '5' ? '5' : (interval === '1m' || interval === '1') ? '1' : '15';
           return dhan.getIntradayRange({
             securityId: instrument.dhanSecurityId,
             exchangeSegment: instrument.dhanExchangeSegment,
@@ -90,19 +108,35 @@ app.get('/api/dhan/ohlc', async (req, res) => {
             fromMs,
             toMs,
             chunkDays: 20,
-            pauseMs: 280,
+            pauseMs: 380,
           });
         }
         return dhan.getKlines(instrument, interval, limit);
-      })().finally(() => _dhanOhlcInflight.delete(cacheKey));
+      }).then((rows) => {
+        if (Array.isArray(rows) && rows.length) {
+          _dhanOhlcCache.set(cacheKey, { ts: Date.now(), rows });
+        }
+        return rows;
+      }).finally(() => _dhanOhlcInflight.delete(cacheKey));
       _dhanOhlcInflight.set(cacheKey, pending);
     }
 
-    const rows = await pending;
-    if (Array.isArray(rows) && rows.length) {
-      _dhanOhlcCache.set(cacheKey, { ts: Date.now(), rows });
+    // Stale-while-revalidate: serve recent cached bars immediately while background refresh runs
+    if (cached && ageMs < DHAN_OHLC_STALE_MS) {
+      pending.catch((e) => console.error('[Dhan] background ohlc refresh error:', e.message));
+      return res.json({ ok: true, rows: cached.rows, count: cached.rows.length, securityId: instrument.dhanSecurityId, interval, cached: true, stale: true });
     }
-    res.json({ ok: true, rows, count: rows.length, securityId: instrument.dhanSecurityId, interval, cached: false });
+
+    try {
+      const rows = await pending;
+      return res.json({ ok: true, rows, count: rows.length, securityId: instrument.dhanSecurityId, interval, cached: false });
+    } catch (err) {
+      if (cached && Array.isArray(cached.rows) && cached.rows.length) {
+        console.warn('[Dhan] serving stale cache after error:', err.message);
+        return res.json({ ok: true, rows: cached.rows, count: cached.rows.length, securityId: instrument.dhanSecurityId, interval, cached: true, stale: true });
+      }
+      throw err;
+    }
   } catch (e) {
     console.error('[Dhan] ohlc error:', e.message);
     res.status(500).json({ ok: false, error: e.message });

@@ -210,7 +210,7 @@ async function fetchSymbolBars(dhan, sym, tf = '15m', daysBack = 25) {
     const localUrl = `http://127.0.0.1:${localPort}/api/dhan/ohlc?securityId=${encodeURIComponent(String(scripId))}&exchangeSegment=${encodeURIComponent(spec.signalSeg)}&instrument=${encodeURIComponent(spec.signalInst)}&interval=${encodeURIComponent(apiInterval)}&daysBack=${encodeURIComponent(String(daysBack))}`;
     try {
       const ctrl = new AbortController();
-      const tmo = setTimeout(() => ctrl.abort(), 8000);
+      const tmo = setTimeout(() => ctrl.abort(), 25000);
       const r = await fetch(localUrl, { signal: ctrl.signal });
       clearTimeout(tmo);
       if (r.ok) {
