@@ -8,13 +8,12 @@
  *
  * Reference Levels:
  *   - Underlying Index (NIFTY / SENSEX) 5m First Red Bar (same lines as TrendRunner 5m chart):
- *       CE (LONG):  T_k = fr.high + k * H   | Option B SL (before +1x): 5m close < fr.low
- *       PE (SHORT): T_k = fr.low  - k * H   | Option B SL (before +1x): 5m close > fr.high
+ *       CE (LONG):  Option B SL (before Lock): 5m close < fr.low
+ *       PE (SHORT): Option B SL (before Lock): 5m close > fr.high
  *
- * Lot-Aware Exit & Trailing Rules:
- *   - 1 Lot:   +1x -> Breakeven option lock | +2x -> lock +1x Spot floor | +k(>=3)x -> lock +(k-1)x
- *   - 2 Lots:  +1x -> Breakeven lock        | +2x -> book 1 lot (50%) + lock +1x on runner (+k -> k-1)
- *   - 3+ Lots: +1x -> book ~1/3 + BE lock   | +2x -> book ~1/3 + lock +1x | runner trails 1x behind
+ * Exit Rules (Backtested Winner: +40p -> +15p Lock + Option B SL + 15:20 EOD):
+ *   - Before +40p Spot (+130p SENSEX): Option B SL (5m close past opposite Red Bar edge).
+ *   - At +40p Spot (+130p SENSEX): Lock +15p Spot floor (+50p SENSEX) — no BE@1x reset, no forced TP@2x.
  *   - Intraday (MIS): auto-exits at 15:20 IST (before Dhan 15:25 RMS squareoff).
  */
 
@@ -183,6 +182,13 @@ function optionBSlLevel(m, fr) {
     : m.fallbackSlSpot;
 }
 
+function lockParamsForSym(sym) {
+  const isSensex = String(sym || '').toUpperCase() === 'SENSEX';
+  const trigPts = Number(process.env.MANUAL_REDBAR_LOCK_TRIG || (isSensex ? 130 : 40));
+  const floorPts = Number(process.env.MANUAL_REDBAR_LOCK_FLOOR || (isSensex ? 50 : 15));
+  return { trigPts, floorPts };
+}
+
 /**
  * Pure step evaluator for unit testing and live position management.
  * Returns { actions: [{ type: 'PARTIAL_SELL' | 'FULL_EXIT', lots, reason }], stateChanged }
@@ -192,10 +198,22 @@ function evaluateManualRedBarStep(m, { spot, optLtp, fr, lastClosed5m, istMins }
   let changed = false;
   if (!fr || !(fr.high > fr.low) || !(spot > 0)) return { actions, changed };
 
-  const H = fr.high - fr.low;
   const side = m.side;
+  const entrySpot = Number(m.entrySpot || spot);
+  const { trigPts, floorPts } = lockParamsForSym(m.sym);
 
-  // 1. Check stepped target progression (1x, 2x, 3x, ...)
+  // 1. Check Spot Profit Lock (+40p -> +15p NIFTY, +130p -> +50p SENSEX)
+  const favPts = side === 'LONG' ? (spot - entrySpot) : (entrySpot - spot);
+  if (favPts >= trigPts) {
+    const newFloor = +(side === 'LONG' ? entrySpot + floorPts : entrySpot - floorPts).toFixed(2);
+    if (m.spotFloor == null || (side === 'LONG' ? newFloor > m.spotFloor : newFloor < m.spotFloor)) {
+      m.spotFloor = newFloor;
+      m.lockArmed = true;
+      changed = true;
+    }
+  }
+
+  // 2. Track stepped target progression for telemetry
   for (let k = m.maxStep + 1; k <= 12; k++) {
     const lvl = targetLevelForPos(m, fr, k);
     const hit = side === 'LONG' ? spot >= lvl : spot <= lvl;
@@ -204,57 +222,16 @@ function evaluateManualRedBarStep(m, { spot, optLtp, fr, lastClosed5m, istMins }
     changed = true;
   }
 
-  // 2. Arm BE & lot-aware partial TP ONLY after advancing past startStep (never on the entry bar itself)
-  const stepsGained = m.maxStep - (m.startStep || 0);
-  if (stepsGained >= 1 && !m.beArmed && (!(optLtp > 0 && m.entryOpt > 0) || optLtp > m.entryOpt + BE_CUSHION_RS)) {
-    m.beArmed = true;
-    changed = true;
-    if (m.initialLots >= 3 && !m.tp1Done && m.lots > 1) {
-      const sellLots = Math.min(m.lots - 1, Math.max(1, Math.floor(m.initialLots / 3)));
-      m.tp1Done = true;
-      actions.push({ type: 'PARTIAL_SELL', lots: sellLots, reason: 'TP_1X_PARTIAL', step: m.maxStep });
-      return { actions, changed };
-    }
-  }
-
-  if (stepsGained >= 2) {
-    const newFloor = targetLevelForPos(m, fr, m.maxStep - 1);
-    if (m.spotFloor == null || (side === 'LONG' ? newFloor > m.spotFloor : newFloor < m.spotFloor)) {
-      m.spotFloor = newFloor;
-      changed = true;
-    }
-    if (!m.tp2Done && m.lots === 1) {
-      m.tp2Done = true;
-      actions.push({ type: 'FULL_EXIT', lots: 1, reason: 'TP_2X_FULL', step: m.maxStep });
-      return { actions, changed };
-    }
-    if (!m.tp2Done && m.lots >= 2) {
-      const sellLots = m.initialLots === 2
-        ? 1
-        : Math.min(m.lots - 1, Math.max(1, Math.floor(m.initialLots / 3)));
-      if (sellLots > 0) {
-        m.tp2Done = true;
-        actions.push({ type: 'PARTIAL_SELL', lots: sellLots, reason: 'TP_2X_PARTIAL', step: m.maxStep });
-        return { actions, changed };
-      }
-    }
-  }
-
-  // 3. Full Exit Checks (Trail Floor, BE Opt Lock, Option B 5m Red Bar SL, Intraday 15:20 EOD)
+  // 3. Full Exit Checks (Spot Profit Lock Floor, Option B 5m Red Bar SL, Intraday 15:20 EOD)
   if (m.spotFloor != null) {
     const hitFloor = side === 'LONG' ? spot <= m.spotFloor : spot >= m.spotFloor;
     if (hitFloor) {
-      actions.push({ type: 'FULL_EXIT', lots: m.lots, reason: `TRAIL_${m.maxStep - 1}X_FLOOR` });
+      actions.push({ type: 'FULL_EXIT', lots: m.lots, reason: `LOCK_${floorPts}P_FLOOR` });
       return { actions, changed };
     }
   }
 
-  if (m.beArmed && optLtp > 0 && m.entryOpt > 0 && optLtp <= m.entryOpt + BE_CUSHION_RS) {
-    actions.push({ type: 'FULL_EXIT', lots: m.lots, reason: 'BE_OPT_LOCK' });
-    return { actions, changed };
-  }
-
-  if (!m.beArmed && lastClosed5m && lastClosed5m.t > (m.lastSlBarTs || 0)) {
+  if (m.spotFloor == null && lastClosed5m && lastClosed5m.t > (m.lastSlBarTs || 0)) {
     m.lastSlBarTs = lastClosed5m.t;
     const slLvl = optionBSlLevel(m, fr);
     const edgeInvalid = side === 'LONG' ? lastClosed5m.c < slLvl : lastClosed5m.c > slLvl;
@@ -367,14 +344,14 @@ async function pollOnce(dhan, state) {
         adoptedAt: new Date().toISOString(),
       };
       state.managed[p.key] = m;
-      const t1 = targetLevelForPos(m, ctx.fr, 1);
-      const t2 = targetLevelForPos(m, ctx.fr, 2);
+      const { trigPts, floorPts } = lockParamsForSym(p.sym);
+      const lockTrigSpot = +(p.side === 'LONG' ? ctx.spot + trigPts : ctx.spot - trigPts).toFixed(1);
       const slTxt = `5m close ${p.side === 'LONG' ? '<' : '>'} ${optionBSlLevel(m, ctx.fr)}`;
       await notify(
         `🤝 Adopted Manual ${p.tradingSymbol} (${p.lots} lot${p.lots > 1 ? 's' : ''}, ${p.productType})\n` +
         `Entry Opt: ₹${p.entryOpt.toFixed(1)} | ${p.sym} Spot: ${ctx.spot.toFixed(1)}\n` +
         `5m Red Bar: ${ctx.fr.low.toFixed(1)}–${ctx.fr.high.toFixed(1)} (H=${H.toFixed(1)})${ctx.isFallbackFr ? ' [Prior Session — awaiting today 5m Red]' : ''}\n` +
-        `Next: +1× ${t1} (BE) · +2× ${t2} (${p.lots >= 2 ? 'Partial+Trail' : 'Lock'})\n` +
+        `Profit Lock: +${floorPts}p @ +${trigPts}p (${lockTrigSpot}) · EOD 15:20\n` +
         `Option B SL: ${slTxt}`
       );
       continue; // Never evaluate exit on the exact adoption poll
@@ -392,7 +369,7 @@ async function pollOnce(dhan, state) {
     }
 
     const optLtp = await fetchOptionLtp(dhan, p);
-    const prevStep = m.maxStep;
+    const prevLocked = Boolean(m.spotFloor != null);
     const { actions } = evaluateManualRedBarStep(m, {
       spot: ctx.spot,
       optLtp,
@@ -401,31 +378,25 @@ async function pollOnce(dhan, state) {
       istMins: clk.mins,
     });
 
-    if (m.maxStep > prevStep && actions.length === 0) {
-      const nextK = m.maxStep + 1;
-      const nextLvl = targetLevelForPos(m, ctx.fr, nextK);
-      const dist = Math.abs(nextLvl - ctx.spot).toFixed(1);
+    const { trigPts, floorPts } = lockParamsForSym(p.sym);
+    if (!prevLocked && m.spotFloor != null && actions.length === 0) {
       await notify(
-        `🎯 ${p.tradingSymbol} hit +${m.maxStep}× (${targetLevelForPos(m, ctx.fr, m.maxStep)})!\n` +
-        `Next: +${nextK}× @ ${nextLvl} (${dist}p away) | Opt LTP: ${optLtp > 0 ? `₹${optLtp.toFixed(1)}` : 'N/A'}\n` +
-        `BE Lock: ${m.beArmed ? `₹${(m.entryOpt + BE_CUSHION_RS).toFixed(1)} ✅` : 'Pending +1×'} | Spot Trail: ${m.spotFloor || 'None'}`
+        `🔒 ${p.tradingSymbol} hit +${trigPts}p (${ctx.spot.toFixed(1)})!\n` +
+        `Locked +${floorPts}p Spot Floor @ ${m.spotFloor} ✅ | Opt LTP: ${optLtp > 0 ? `₹${optLtp.toFixed(1)}` : 'N/A'}\n` +
+        `Riding trend until Spot Floor or 15:20 EOD.`
       );
     } else if (actions.length === 0 && ctx.lastClosed5m && ctx.lastClosed5m.t > (m.lastStatusBarTs || 0)) {
       m.lastStatusBarTs = ctx.lastClosed5m.t;
-      const nextK = m.maxStep + 1;
-      const nextLvl = targetLevelForPos(m, ctx.fr, nextK);
-      const dist = Math.abs(nextLvl - ctx.spot).toFixed(1);
+      const lockTrigSpot = +((m.side === 'LONG' ? (m.entrySpot || ctx.spot) + trigPts : (m.entrySpot || ctx.spot) - trigPts)).toFixed(1);
+      const dist = Math.abs(lockTrigSpot - ctx.spot).toFixed(1);
       const estRs = (optLtp > 0 && m.entryOpt > 0) ? Math.round((optLtp - m.entryOpt) * p.qty) : null;
       const pnlTxt = estRs != null ? `${estRs >= 0 ? '+' : ''}₹${estRs}` : 'N/A';
       const slLine = m.spotFloor != null
-        ? `Spot Trail ${m.spotFloor}`
-        : m.beArmed
-          ? `Opt BE ₹${(m.entryOpt + BE_CUSHION_RS).toFixed(1)}`
-          : `5m close ${p.side === 'LONG' ? '<' : '>'} ${optionBSlLevel(m, ctx.fr)}`;
+        ? `Spot Lock +${floorPts}p @ ${m.spotFloor} ✅`
+        : `5m close ${p.side === 'LONG' ? '<' : '>'} ${optionBSlLevel(m, ctx.fr)} (Lock @ ${lockTrigSpot}, ${dist}p away)`;
       await notify(
         `📊 ${p.tradingSymbol} (${p.lots} lot${p.lots > 1 ? 's' : ''}) | Opt: ₹${m.entryOpt.toFixed(1)} → ${optLtp > 0 ? `₹${optLtp.toFixed(1)}` : 'N/A'} (${pnlTxt})\n` +
-        `${p.sym} Spot: ${ctx.spot.toFixed(1)} | Step: ${m.maxStep}× → Next +${nextK}× @ ${nextLvl} (${dist}p away)\n` +
-        `Active Guard: ${slLine}`
+        `${p.sym} Spot: ${ctx.spot.toFixed(1)} | Guard: ${slLine}`
       );
     }
 
