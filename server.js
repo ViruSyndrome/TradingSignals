@@ -70,6 +70,7 @@ function enqueueDhanOhlc(fn) {
 
 app.get('/api/dhan/ohlc', async (req, res) => {
   try {
+    process.env.DHAN_IS_PROXY_SERVER = '1';
     const { createDhanClient, isDhanConfigured } = require('./js/dhan_client.js');
     if (!isDhanConfigured()) {
       return res.status(503).json({ ok: false, error: 'DHAN_CLIENT_ID / DHAN_ACCESS_TOKEN not set' });
@@ -85,12 +86,15 @@ app.get('/api/dhan/ohlc', async (req, res) => {
         : (interval === '1m' || interval === '1') ? '1' : '15';
     const daysBack = Number(req.query.daysBack || 0);
     const limit = Math.min(2000, Math.max(50, Number(req.query.limit) || 500));
-    const cacheKey = `${instrument.dhanSecurityId}|${instrument.dhanExchangeSegment}|${instrument.dhanInstrument}|${apiInt}|${daysBack > 0 ? `d${daysBack}` : `l${limit}`}`;
+    const cacheLimit = limit <= 500 ? 500 : limit;
+    const cacheKey = `${instrument.dhanSecurityId}|${instrument.dhanExchangeSegment}|${instrument.dhanInstrument}|${apiInt}|${daysBack > 0 ? `d${daysBack}` : `l${cacheLimit}`}`;
+    const sliceRows = (r) => (daysBack <= 0 && Array.isArray(r) && r.length > limit) ? r.slice(-limit) : r;
 
     const cached = _dhanOhlcCache.get(cacheKey);
     const ageMs = cached ? (Date.now() - cached.ts) : Infinity;
     if (cached && ageMs < DHAN_OHLC_CACHE_MS) {
-      return res.json({ ok: true, rows: cached.rows, count: cached.rows.length, securityId: instrument.dhanSecurityId, interval, cached: true });
+      const out = sliceRows(cached.rows);
+      return res.json({ ok: true, rows: out, count: out.length, securityId: instrument.dhanSecurityId, interval, cached: true });
     }
 
     let pending = _dhanOhlcInflight.get(cacheKey);
@@ -111,7 +115,7 @@ app.get('/api/dhan/ohlc', async (req, res) => {
             pauseMs: 380,
           });
         }
-        return dhan.getKlines(instrument, interval, limit);
+        return dhan.getKlines(instrument, interval, cacheLimit);
       }).then((rows) => {
         if (Array.isArray(rows) && rows.length) {
           _dhanOhlcCache.set(cacheKey, { ts: Date.now(), rows });
@@ -124,16 +128,18 @@ app.get('/api/dhan/ohlc', async (req, res) => {
     // Stale-while-revalidate: serve recent cached bars immediately while background refresh runs
     if (cached && ageMs < DHAN_OHLC_STALE_MS) {
       pending.catch((e) => console.error('[Dhan] background ohlc refresh error:', e.message));
-      return res.json({ ok: true, rows: cached.rows, count: cached.rows.length, securityId: instrument.dhanSecurityId, interval, cached: true, stale: true });
+      const out = sliceRows(cached.rows);
+      return res.json({ ok: true, rows: out, count: out.length, securityId: instrument.dhanSecurityId, interval, cached: true, stale: true });
     }
 
     try {
-      const rows = await pending;
+      const rows = sliceRows(await pending);
       return res.json({ ok: true, rows, count: rows.length, securityId: instrument.dhanSecurityId, interval, cached: false });
     } catch (err) {
       if (cached && Array.isArray(cached.rows) && cached.rows.length) {
         console.warn('[Dhan] serving stale cache after error:', err.message);
-        return res.json({ ok: true, rows: cached.rows, count: cached.rows.length, securityId: instrument.dhanSecurityId, interval, cached: true, stale: true });
+        const out = sliceRows(cached.rows);
+        return res.json({ ok: true, rows: out, count: out.length, securityId: instrument.dhanSecurityId, interval, cached: true, stale: true });
       }
       throw err;
     }

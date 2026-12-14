@@ -279,6 +279,23 @@ function createDhanClient(opts = {}) {
     if (cached && Date.now() - cached.ts < KLINE_CACHE_TTL_MS && cached.rows.length >= Math.min(limit, 40)) {
       return cached.rows.length > limit ? cached.rows.slice(-limit) : cached.rows;
     }
+    if (process.env.DHAN_IS_PROXY_SERVER !== '1' && String(process.env.DHAN_SHARED_CACHE || 'true').toLowerCase() !== 'false') {
+      try {
+        const localPort = Number(process.env.DHAN_CACHE_PORT || 3000);
+        const url = `http://127.0.0.1:${localPort}/api/dhan/ohlc?securityId=${encodeURIComponent(String(securityId))}&exchangeSegment=${encodeURIComponent(exchangeSegment)}&instrument=${encodeURIComponent(instrumentType)}&interval=${encodeURIComponent(interval)}&limit=${encodeURIComponent(String(limit))}`;
+        const ctrl = new AbortController();
+        const tmo = setTimeout(() => ctrl.abort(), 25000);
+        const r = await fetch(url, { signal: ctrl.signal });
+        clearTimeout(tmo);
+        if (r.ok) {
+          const j = await r.json();
+          if (j && j.ok && Array.isArray(j.rows) && j.rows.length) {
+            _klineCache.set(cacheKey, { ts: Date.now(), rows: j.rows });
+            return j.rows.length > limit ? j.rows.slice(-limit) : j.rows;
+          }
+        }
+      } catch (_) {}
+    }
     const days = Math.min(80, Math.max(3, Math.ceil((Number(limit) || 500) / 50) + 2));
     const to = new Date();
     const from = new Date(Date.now() - days * 86400000);
