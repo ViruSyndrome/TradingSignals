@@ -3312,7 +3312,7 @@ const RangeEmaUI = {
               { v: b.f44, c: 'rgba(74, 222, 128, 0.85)' },
               { v: b.f0, c: 'rgba(249, 115, 22, 0.95)' },
             ];
-            ctx.setLineDash(b.locked === false ? [4, 4] : []);
+            ctx.setLineDash([]);
             for (const ln of lines) {
               if (ln.v == null) continue;
               const y = yScale.getPixelForValue(ln.v);
@@ -3374,7 +3374,7 @@ const RangeEmaUI = {
               const yM = yScale.getPixelForValue(b.mid);
               if (Number.isFinite(yM)) {
                 ctx.strokeStyle = col.mid;
-                ctx.setLineDash([3, 3]);
+                ctx.setLineDash([]);
                 ctx.beginPath();
                 ctx.moveTo(x0, yM);
                 ctx.lineTo(x1, yM);
@@ -3623,7 +3623,7 @@ const RangeEmaUI = {
 
         const levels = [
           { v: red.high, style: 'rgba(244, 63, 94, 0.55)', w: 1.25, dash: [], txt: `${rLbl} Red H ${fmtV(red.high)}`, pos: 'top' },
-          { v: mid, style: 'rgba(250, 204, 21, 0.38)', w: 0.9, dash: [3, 3], txt: `50% ${fmtV(mid)}`, pos: 'top' },
+          { v: mid, style: 'rgba(250, 204, 21, 0.28)', w: 0.9, dash: [], txt: `50% ${fmtV(mid)}`, pos: 'top' },
           { v: red.low, style: 'rgba(244, 63, 94, 0.55)', w: 1.25, dash: [], txt: `${rLbl} Red L ${fmtV(red.low)}`, pos: 'bot' },
         ];
         ctx.font = compact
@@ -3683,9 +3683,9 @@ const RangeEmaUI = {
           // Hovering: show up to last 3 reached + next 2 pending (never 17 stacked lines).
           const reachedKeep = isHovering ? -3 : -1;
           const lastUpReached = shelves.filter((s) => s.dir === 1 && s.reached).slice(reachedKeep);
-          const next2Up = shelves.filter((s) => s.dir === 1 && !s.reached).slice(0, 2);
+          const next2Up = isHovering ? shelves.filter((s) => s.dir === 1 && !s.reached).slice(0, 2) : [];
           const lastDnReached = shelves.filter((s) => s.dir === -1 && s.reached).slice(reachedKeep);
-          const next2Dn = shelves.filter((s) => s.dir === -1 && !s.reached).slice(0, 2);
+          const next2Dn = isHovering ? shelves.filter((s) => s.dir === -1 && !s.reached).slice(0, 2) : [];
           const visibleShelves = [...lastUpReached, ...next2Up, ...lastDnReached, ...next2Dn];
 
           for (const sh of visibleShelves) {
@@ -3840,57 +3840,8 @@ const RangeEmaUI = {
           }
         }
 
-        const lines = [];
-        const frTag = adv.firstRed?.barMs >= 15 * 60000 ? '15m ' : (adv.firstRed?.barMs === 5 * 60000 ? '5m ' : '');
-        if (adv.firstRed?.fibs?.median != null) {
-          lines.push({
-            v: adv.firstRed.fibs.median,
-            c: 'rgba(244, 63, 94, 0.9)',
-            label: `Red ${frTag}mid ${fmt(adv.firstRed.fibs.median)}`,
-          });
-        }
-        const hwMed = Array.isArray(adv.medians) ? adv.medians.find((m) => m.id === 'highway_halfway') : null;
-        if (hwMed && hwMed.price != null) {
-          lines.push({
-            v: hwMed.price,
-            c: 'rgba(34, 211, 238, 0.85)',
-            label: `Highway 50% ${fmt(hwMed.price)}`,
-          });
-        }
-        if (adv.gap?.fibs?.median != null) {
-          lines.push({
-            v: adv.gap.fibs.median,
-            c: 'rgba(234, 179, 8, 0.95)',
-            label: `Gap mid ${fmt(adv.gap.fibs.median)} (${Math.round(adv.gap.gapPts)}pt)`,
-          });
-        }
-        if (adv.priorSession?.median != null) {
-          lines.push({
-            v: adv.priorSession.median,
-            c: 'rgba(167, 139, 250, 0.85)',
-            label: `Prior mid ${fmt(adv.priorSession.median)}`,
-          });
-        }
-
-        ctx.font = compact
-          ? 'bold 8px Outfit, system-ui, sans-serif'
-          : 'bold 9px Outfit, system-ui, sans-serif';
-        for (const ln of lines) {
-          const y = yScale.getPixelForValue(ln.v);
-          if (!Number.isFinite(y) || y < area.top || y > area.bottom) continue;
-          ctx.strokeStyle = ln.c;
-          ctx.lineWidth = 1.25;
-          ctx.setLineDash([4, 3]);
-          ctx.beginPath();
-          ctx.moveTo(area.left, y);
-          ctx.lineTo(area.right, y);
-          ctx.stroke();
-          ctx.setLineDash([]);
-          ctx.fillStyle = ln.c;
-          ctx.textAlign = 'right';
-          ctx.textBaseline = 'bottom';
-          ctx.fillText(ln.label, area.right - 6, y - 2);
-        }
+        // Full-width dashed anchor lines (Red mid, Highway 50%, Gap mid, Prior mid) omitted to keep chart clean;
+        // all equilibrium anchor values remain in the Equilibrium Anchors panel below.
         ctx.restore();
       },
     };
@@ -3935,38 +3886,7 @@ const RangeEmaUI = {
         ctx.fillStyle = pob.triggered ? 'rgba(244, 63, 94, 0.14)' : 'rgba(168, 85, 247, 0.12)';
         ctx.fillRect(x0, top, area.right - x0, h);
 
-        // Mid-zone top (SL) & mid-zone edge (entry)
-        const lines = [
-          { y: yHi, col: 'rgba(244, 63, 94, 0.85)', dash: [4, 3], txt: `Mid top (SL) ${Number(pob.pobHi).toFixed(0)}` },
-          { y: yLo, col: 'rgba(192, 132, 252, 0.90)', dash: [5, 3], txt: `Mid edge (Entry) ${Number(pob.pobLo).toFixed(0)}` },
-        ];
-        const anchorLow = pob.xCandle?.low ?? pob.xCandle?.l;
-        if (anchorLow != null && Number.isFinite(anchorLow)) {
-          lines.push({
-            y: yScale.getPixelForValue(anchorLow),
-            col: 'rgba(74, 222, 128, 0.80)',
-            dash: [3, 3],
-            txt: `Open low (TP1) ${Number(anchorLow).toFixed(0)}`,
-          });
-        }
-        ctx.font = compact
-          ? 'bold 8px Outfit, system-ui, sans-serif'
-          : 'bold 9px Outfit, system-ui, sans-serif';
-        for (const ln of lines) {
-          if (!Number.isFinite(ln.y) || ln.y < area.top || ln.y > area.bottom) continue;
-          ctx.strokeStyle = ln.col;
-          ctx.lineWidth = 1.25;
-          ctx.setLineDash(ln.dash);
-          ctx.beginPath();
-          ctx.moveTo(x0, ln.y);
-          ctx.lineTo(area.right, ln.y);
-          ctx.stroke();
-          ctx.fillStyle = ln.col;
-          ctx.textAlign = 'left';
-          ctx.textBaseline = 'bottom';
-          ctx.fillText(ln.txt, x0 + 6, ln.y - 2);
-        }
-        ctx.setLineDash([]);
+        // POB corridor dashed lines omitted to keep chart clean (POB levels remain in the status banner).
         ctx.restore();
       },
     };
