@@ -3339,9 +3339,9 @@ const RangeEmaUI = {
                 const boxW = Math.max(6, xm1 - xm0);
                 ctx.save();
                 ctx.globalAlpha = 1;
-                ctx.strokeStyle = 'rgba(250, 204, 21, 0.9)';
-                ctx.lineWidth = 1.4;
-                ctx.setLineDash([3, 2]);
+                ctx.strokeStyle = 'rgba(250, 204, 21, 0.75)';
+                ctx.lineWidth = 1.2;
+                ctx.setLineDash([]);
                 ctx.strokeRect(xm0, topY, boxW, boxH);
                 if (b.t0 != null && b.t1 != null) {
                   const hm = (t) => new Date(t).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', hour12: false });
@@ -3398,84 +3398,9 @@ const RangeEmaUI = {
   _priorFibPlugin() {
     return {
       id: 'rbPriorFib',
-      beforeDatasetsDraw(chart) {
-        // Fib lines ONLY appear when hovering or pinned on mobile/desktop!
-        const pf = chart.$rbHoveredPriorFib || chart.$rbPinnedPriorFib;
-        if (!pf) return;
-        const yScale = chart.scales.y;
-        const xScale = chart.scales.x;
-        const area = chart.chartArea;
-        if (!yScale || !xScale || !area) return;
-        const ctx = chart.ctx;
-
-        const yHi = yScale.getPixelForValue(pf.high);
-        const yLo = yScale.getPixelForValue(pf.low);
-        const yMid = pf.mid != null ? yScale.getPixelForValue(pf.mid) : null;
-        if (!Number.isFinite(yHi) || !Number.isFinite(yLo)) return;
-
-        // Start at THAT day's 02:30–03:30 mark (not at the next day's box).
-        // If the mark is off-screen to the left, the lines enter from the chart edge.
-        const times = chart.$rbTimes || [];
-        const nBars = times.length;
-        const halfStep = nBars > 1 ? Math.abs(xScale.getPixelForValue(1) - xScale.getPixelForValue(0)) / 2 : 0;
-        const startT = pf.band?.t0 ?? pf.band?.openT ?? pf.startT ?? null;
-        let xStart = area.left;
-        if (startT != null && nBars && startT > times[0]) {
-          const idx = times.findIndex((t) => t >= startT - 1000);
-          if (idx >= 0) {
-            const px = xScale.getPixelForValue(idx) - halfStep;
-            if (Number.isFinite(px)) xStart = Math.max(area.left, px);
-          }
-        } else if (pf.band?.iMarkStart != null) {
-          const px = xScale.getPixelForValue(pf.band.iMarkStart) - halfStep;
-          if (Number.isFinite(px)) xStart = Math.max(area.left, px);
-        }
-        const xEnd = area.right;
-        if (xEnd <= xStart) return;
-
-        const hoveredLevel = chart.$rbHoveredLevel;
-
-        ctx.save();
-        // 1. Ghost corridor fill (reveals smoothly at 8% Red Bar tint when hovered)
-        const top = Math.min(yHi, yLo);
-        const h = Math.max(2, Math.abs(yLo - yHi));
-        ctx.fillStyle = 'rgba(239, 68, 68, 0.08)';
-        ctx.fillRect(xStart, top, xEnd - xStart, h);
-
-        // 2. High line (Green)
-        const isHiHovered = hoveredLevel === 'high';
-        ctx.strokeStyle = isHiHovered ? 'rgba(74, 222, 128, 0.95)' : 'rgba(34, 197, 94, 0.50)';
-        ctx.lineWidth = isHiHovered ? 1.75 : 1;
-        ctx.setLineDash(isHiHovered ? [6, 3] : [4, 4]);
-        ctx.beginPath();
-        ctx.moveTo(xStart, yHi);
-        ctx.lineTo(xEnd, yHi);
-        ctx.stroke();
-
-        // 3. Median line (Cyan)
-        if (yMid != null && Number.isFinite(yMid)) {
-          const isMidHovered = hoveredLevel === 'mid';
-          ctx.strokeStyle = isMidHovered ? 'rgba(56, 189, 248, 0.95)' : 'rgba(56, 189, 248, 0.50)';
-          ctx.lineWidth = isMidHovered ? 1.75 : 1;
-          ctx.setLineDash(isMidHovered ? [6, 3] : [4, 4]);
-          ctx.beginPath();
-          ctx.moveTo(xStart, yMid);
-          ctx.lineTo(xEnd, yMid);
-          ctx.stroke();
-        }
-
-        // 4. Low line (Red)
-        const isLoHovered = hoveredLevel === 'low';
-        ctx.strokeStyle = isLoHovered ? 'rgba(248, 113, 113, 0.95)' : 'rgba(239, 68, 68, 0.50)';
-        ctx.lineWidth = isLoHovered ? 1.75 : 1;
-        ctx.setLineDash(isLoHovered ? [6, 3] : [4, 4]);
-        ctx.beginPath();
-        ctx.moveTo(xStart, yLo);
-        ctx.lineTo(xEnd, yLo);
-        ctx.stroke();
-
-        ctx.setLineDash([]);
-        ctx.restore();
+      beforeDatasetsDraw() {
+        // Hover dotted prior Fib box removed per user preference for a clean chart.
+        return;
       },
 
       afterDraw(chart) {
@@ -3683,9 +3608,9 @@ const RangeEmaUI = {
           // Hovering: show up to last 3 reached + next 2 pending (never 17 stacked lines).
           const reachedKeep = isHovering ? -3 : -1;
           const lastUpReached = shelves.filter((s) => s.dir === 1 && s.reached).slice(reachedKeep);
-          const next2Up = isHovering ? shelves.filter((s) => s.dir === 1 && !s.reached).slice(0, 2) : [];
+          const next2Up = shelves.filter((s) => s.dir === 1 && !s.reached).slice(0, 2);
           const lastDnReached = shelves.filter((s) => s.dir === -1 && s.reached).slice(reachedKeep);
-          const next2Dn = isHovering ? shelves.filter((s) => s.dir === -1 && !s.reached).slice(0, 2) : [];
+          const next2Dn = shelves.filter((s) => s.dir === -1 && !s.reached).slice(0, 2);
           const visibleShelves = [...lastUpReached, ...next2Up, ...lastDnReached, ...next2Dn];
 
           for (const sh of visibleShelves) {
@@ -3698,32 +3623,30 @@ const RangeEmaUI = {
             }
             if (sx >= area.right) continue;
 
-            // Subtle 44%-56% target band around pending SMART targets
-            if (!sh.reached) {
-              const yBandTop = yScale.getPixelForValue(sh.v + height * 0.06);
-              const yBandBot = yScale.getPixelForValue(sh.v - height * 0.06);
-              if (Number.isFinite(yBandTop) && Number.isFinite(yBandBot) && Math.abs(yBandBot - yBandTop) >= 2) {
-                ctx.fillStyle = 'rgba(249, 115, 22, 0.08)';
-                ctx.fillRect(sx, Math.min(yBandTop, yBandBot), area.right - sx, Math.abs(yBandBot - yBandTop));
-              }
-            }
-
-            const col = sh.reached
-              ? (sh.dir === 1 ? 'rgba(34, 197, 94, 0.55)' : 'rgba(239, 68, 68, 0.55)')
-              : 'rgba(249, 115, 22, 0.62)';
+            const col = sh.dir === 1
+              ? (sh.reached ? 'rgba(34, 197, 94, 0.78)' : 'rgba(34, 197, 94, 0.36)')
+              : (sh.reached ? 'rgba(239, 68, 68, 0.78)' : 'rgba(239, 68, 68, 0.36)');
             ctx.strokeStyle = col;
-            ctx.lineWidth = sh.reached ? 1.15 : 1.25;
-            ctx.setLineDash(sh.reached ? [] : [5, 3]);
+            ctx.lineWidth = sh.reached ? 1.25 : 1;
+            ctx.setLineDash([]);
             ctx.beginPath();
             ctx.moveTo(sx, y);
             ctx.lineTo(area.right, y);
             ctx.stroke();
 
-            ctx.fillStyle = col;
-            ctx.textAlign = 'right';
-            ctx.textBaseline = sh.dir === 1 ? 'bottom' : 'top';
             const tag = `${sh.dir === 1 ? '+' : '-'}${sh.step}× ${fmtV(sh.v)}`;
-            ctx.fillText(tag, area.right - 6, sh.dir === 1 ? y - 2 : y + 2);
+            ctx.font = compact ? '600 8px Outfit, system-ui, sans-serif' : '600 9px Outfit, system-ui, sans-serif';
+            const tw = ctx.measureText(tag).width;
+            const px = area.right - tw - 14;
+            const py = sh.dir === 1 ? y - 14 : y + 2;
+            ctx.fillStyle = 'rgba(15, 23, 42, 0.72)';
+            ctx.fillRect(px, py, tw + 8, 12);
+            ctx.fillStyle = sh.dir === 1
+              ? (sh.reached ? '#4ade80' : 'rgba(134, 239, 172, 0.85)')
+              : (sh.reached ? '#f87171' : 'rgba(252, 165, 165, 0.85)');
+            ctx.textAlign = 'right';
+            ctx.textBaseline = 'top';
+            ctx.fillText(tag, area.right - 10, py + 1.5);
           }
         }
 
