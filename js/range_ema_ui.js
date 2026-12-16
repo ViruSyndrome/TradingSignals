@@ -935,6 +935,11 @@ const RangeEmaUI = {
       tf,
       bars: bars30,
       bars1m,
+      otherTfBars: {
+        ...(tf !== '5m' && bars5m?.length ? { '5m': bars5m } : {}),
+        ...(tf !== '15m' && bars15m?.length ? { '15m': bars15m } : {}),
+        ...(tf !== '30m' && barsFib?.length ? { '30m': barsFib } : {}),
+      },
       fibMagnet,
       sessionTell,
       readout,
@@ -5950,7 +5955,37 @@ const RangeEmaUI = {
       this._chart.$rbPobReject = (pobLive && sessionOk) ? pob : null;
     }
     this._chart.$rbSetup3 = o.setup3 || o.playbook?.setup3 || null;
-    this._chart.$rbOrderBlocks = isRenkoMode ? [] : this._detectOrderBlocks(bars, this._getObSettings());
+    const obCfg = this._getObSettings();
+    this._chart.$rbOrderBlocks = isRenkoMode ? [] : this._detectOrderBlocks(bars, obCfg);
+    const mtfFreshOBs = [];
+    if (!isRenkoMode && obCfg.enabled && row.otherTfBars) {
+      for (const [oTf, oBars] of Object.entries(row.otherTfBars)) {
+        if (!Array.isArray(oBars) || oBars.length < 30) continue;
+        for (const z of this._detectOrderBlocks(oBars, obCfg)) {
+          if (!z.mitigated) mtfFreshOBs.push({ ...z, tf: oTf });
+        }
+      }
+    }
+    const lastPx = bars.length ? bars[bars.length - 1].c : null;
+    let nearMtfBear = null;
+    let nearMtfBull = null;
+    if (lastPx != null && mtfFreshOBs.length) {
+      for (const z of mtfFreshOBs) {
+        const mid = (z.low + z.high) / 2;
+        if (z.dir === 'BEAR' && mid >= lastPx - (lastPx * 0.002)) {
+          if (!nearMtfBear || Math.abs(mid - lastPx) < Math.abs((nearMtfBear.low + nearMtfBear.high) / 2 - lastPx)) nearMtfBear = z;
+        }
+        if (z.dir === 'BULL' && mid <= lastPx + (lastPx * 0.002)) {
+          if (!nearMtfBull || Math.abs(mid - lastPx) < Math.abs((nearMtfBull.low + nearMtfBull.high) / 2 - lastPx)) nearMtfBull = z;
+        }
+      }
+      if (nearMtfBear && !levelTags.some((t) => this._nearPrice(t.value, nearMtfBear.low, 2))) {
+        levelTags.push({ name: `${nearMtfBear.tf} BEAR OB`, value: +((nearMtfBear.low + nearMtfBear.high) / 2).toFixed(2), color: '#fda4af', bg: 'rgba(136,19,55,0.88)', rank: 3 });
+      }
+      if (nearMtfBull && !levelTags.some((t) => this._nearPrice(t.value, nearMtfBull.high, 2))) {
+        levelTags.push({ name: `${nearMtfBull.tf} BULL OB`, value: +((nearMtfBull.low + nearMtfBull.high) / 2).toFixed(2), color: '#86efac', bg: 'rgba(20,83,45,0.88)', rank: 3 });
+      }
+    }
     this._chart.$rbLevelTags = levelTags;
     this._chart.$rbCompact = compact;
     this._chart.$rbUI = this;
@@ -5979,11 +6014,16 @@ const RangeEmaUI = {
       const atrNow = o.atr14 || (bars.slice(-14).reduce((s, b) => s + (b.h - b.l), 0) / Math.min(14, bars.length));
       const atrPct = lastB.c > 0 ? ((atrNow / lastB.c) * 100).toFixed(2) : '0.00';
       const rowHtml = (k, v, col) => `<div style="display:flex;justify-content:space-between;gap:10px;"><span style="color:#94a3b8;">${k}</span><strong style="color:${col};">${v}</strong></div>`;
+      const mtfParts = [];
+      if (nearMtfBull) mtfParts.push(`${nearMtfBull.tf} B`);
+      if (nearMtfBear) mtfParts.push(`${nearMtfBear.tf} S`);
+      const mtfTxt = obCfg.enabled ? (mtfParts.length ? mtfParts.join(' · ') : 'NONE') : 'OFF';
       elMatrix.innerHTML =
         `<div style="color:#facc15;font-weight:700;font-size:9.5px;border-bottom:1px solid rgba(148,163,184,0.2);margin-bottom:2px;padding-bottom:1px;">⚡ POWER MATRIX</div>` +
         rowHtml('EMA30', mahaBull === null ? '—' : (mahaBull ? 'BULL' : 'BEAR'), mahaBull ? '#4ade80' : '#f87171') +
         rowHtml('INT', intPos, intPos === 'ABOVE' ? '#4ade80' : intPos === 'BELOW' ? '#f87171' : '#facc15') +
         rowHtml('OB', obTxt, obZones.length ? '#38bdf8' : '#94a3b8') +
+        rowHtml('MTF OB', mtfTxt, mtfParts.length ? '#c084fc' : '#94a3b8') +
         rowHtml('BIAS', String(biasTxt).toUpperCase().slice(0, 6), /bull|long/i.test(biasTxt) ? '#4ade80' : /bear|short/i.test(biasTxt) ? '#f87171' : '#cbd5e1') +
         rowHtml('RISK', `${atrPct}%`, '#cbd5e1');
       elMatrix.style.display = 'block';
@@ -5997,14 +6037,17 @@ const RangeEmaUI = {
       const dayKey = o.asOfDay || '';
       const instId = inst.id || inst.symbol || 'INST';
       const nearOb = freshOBs.find((z) => lastB.l <= z.high && lastB.h >= z.low);
-      if (nearOb) {
+      const nearMtfOb = nearOb ? null : mtfFreshOBs.find((z) => lastB.l <= z.high && lastB.h >= z.low);
+      const obHit = nearOb || nearMtfOb;
+      if (obHit) {
+        const tfTag = obHit.tf ? `${obHit.tf} ` : '';
         DeskAlerts.maybeNotifyLevel({
-          key: `OB_${instId}|${dayKey}|${nearOb.dir}|${Math.round(nearOb.low)}`,
+          key: `OB_${instId}|${dayKey}|${tfTag}${obHit.dir}|${Math.round(obHit.low)}`,
           instrumentId: instId,
-          tag: `ob-${nearOb.dir}`,
+          tag: `ob-${tfTag}${obHit.dir}`,
           toast: true,
-          title: `🧱 ${nearOb.dir} OB Q${nearOb.quality} · ${inst.label || instId}`,
-          body: `Price ${fmtP(lastB.c)} inside ${nearOb.dir} OB (${fmtP(nearOb.low)}–${fmtP(nearOb.high)})${frBox ? ` · RedBar ${fmtP(frBox.low)}–${fmtP(frBox.high)}` : ''}`,
+          title: `🧱 ${tfTag}${obHit.dir} OB Q${obHit.quality} · ${inst.label || instId}`,
+          body: `Price ${fmtP(lastB.c)} inside ${tfTag}${obHit.dir} OB (${fmtP(obHit.low)}–${fmtP(obHit.high)})${frBox ? ` · RedBar ${fmtP(frBox.low)}–${fmtP(frBox.high)}` : ''}`,
         });
       }
       if (frBox && frBox.high > frBox.low) {
