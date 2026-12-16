@@ -5988,6 +5988,47 @@ const RangeEmaUI = {
         rowHtml('RISK', `${atrPct}%`, '#cbd5e1');
       elMatrix.style.display = 'block';
     }
+    if (typeof DeskAlerts !== 'undefined' && DeskAlerts.enabled() && bars.length) {
+      const lastB = bars[bars.length - 1];
+      const frBox = o.firstRed1h || o.chartFirstRed;
+      const freshOBs = (this._chart.$rbOrderBlocks || []).filter((z) => !z.mitigated);
+      const dec = inst.priceDecimals ?? 2;
+      const fmtP = (v) => Number(v).toFixed(dec);
+      const dayKey = o.asOfDay || '';
+      const instId = inst.id || inst.symbol || 'INST';
+      const nearOb = freshOBs.find((z) => lastB.l <= z.high && lastB.h >= z.low);
+      if (nearOb) {
+        DeskAlerts.maybeNotifyLevel({
+          key: `OB_${instId}|${dayKey}|${nearOb.dir}|${Math.round(nearOb.low)}`,
+          instrumentId: instId,
+          tag: `ob-${nearOb.dir}`,
+          toast: true,
+          title: `🧱 ${nearOb.dir} OB Q${nearOb.quality} · ${inst.label || instId}`,
+          body: `Price ${fmtP(lastB.c)} inside ${nearOb.dir} OB (${fmtP(nearOb.low)}–${fmtP(nearOb.high)})${frBox ? ` · RedBar ${fmtP(frBox.low)}–${fmtP(frBox.high)}` : ''}`,
+        });
+      }
+      if (frBox && frBox.high > frBox.low) {
+        const H = frBox.high - frBox.low;
+        const shelves = [
+          { tag: '+1x', px: frBox.high + H, hit: lastB.h >= frBox.high + H },
+          { tag: '+2x', px: frBox.high + 2 * H, hit: lastB.h >= frBox.high + 2 * H },
+          { tag: '-1x', px: frBox.low - H, hit: lastB.l <= frBox.low - H },
+          { tag: '-2x', px: frBox.low - 2 * H, hit: lastB.l <= frBox.low - 2 * H },
+        ];
+        for (const sh of shelves) {
+          if (!sh.hit) continue;
+          const obNote = freshOBs.find((z) => Math.abs((z.low + z.high) / 2 - sh.px) <= H * 0.6);
+          DeskAlerts.maybeNotifyLevel({
+            key: `RB_LVL_${instId}|${dayKey}|${sh.tag}`,
+            instrumentId: instId,
+            tag: sh.tag,
+            toast: true,
+            title: `🎯 ${sh.tag} Red Bar Reached · ${inst.label || instId}`,
+            body: `Level ${fmtP(sh.px)} (LTP ${fmtP(lastB.c)})${obNote ? ` · Near ${obNote.dir} OB Q${obNote.quality}` : ''} — watch for stall/reversal`,
+          });
+        }
+      }
+    }
     const elParamBadge = document.getElementById('rbParamshaktiBadge');
     if (elParamBadge) {
       if (paramBadge) {

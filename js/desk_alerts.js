@@ -220,6 +220,35 @@ const DeskAlerts = {
     return true;
   },
 
+  async maybeNotifyLevel(evt) {
+    if (!this.enabled() || !evt || !evt.key) return false;
+    let map = this._prune(this._sentMap());
+    if (map[evt.key]) return false;
+    map[evt.key] = Date.now();
+    this._saveSent(map);
+
+    if (evt.toast) this._toast(`${evt.title}: ${evt.body}`, 'info');
+    if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+      const opts = {
+        body: evt.body,
+        icon: new URL('icon-192.png', window.location.href).href,
+        badge: new URL('icon-192.png', window.location.href).href,
+        tag: `trendrunner-lvl-${evt.instrumentId}-${evt.tag || 'lvl'}`,
+        renotify: true,
+        data: { section: 'dashboardSection', instrumentId: evt.instrumentId },
+      };
+      try {
+        if (navigator.serviceWorker?.ready) {
+          const reg = await navigator.serviceWorker.ready;
+          await reg.showNotification(evt.title, opts);
+        } else {
+          new Notification(evt.title, opts);
+        }
+      } catch (_) {}
+    }
+    return true;
+  },
+
   clearInstrument(instrumentId) {
     if (!instrumentId) return;
     const prefixes = [`RB_${instrumentId}|`, `TG_RB_${instrumentId}|`];
