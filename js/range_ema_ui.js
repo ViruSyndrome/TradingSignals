@@ -4238,7 +4238,8 @@ const RangeEmaUI = {
 
           ctx.fillStyle = t.bg || 'rgba(15, 23, 42, 0.94)';
           ctx.strokeStyle = t.color || '#e2e8f0';
-          ctx.lineWidth = 1;
+          ctx.lineWidth = t.dashed ? 1.15 : 1;
+          ctx.setLineDash(t.dashed ? [3, 2] : []);
           ctx.beginPath();
           if (typeof ctx.roundRect === 'function') {
             ctx.roundRect(x, y - boxH / 2, boxW, boxH, 3);
@@ -4247,6 +4248,7 @@ const RangeEmaUI = {
           }
           ctx.fill();
           ctx.stroke();
+          ctx.setLineDash([]);
 
           ctx.fillStyle = t.color || '#e2e8f0';
           ctx.textAlign = 'left';
@@ -5906,30 +5908,57 @@ const RangeEmaUI = {
     this._chart.$rbOrderBlocks = isRenkoMode ? [] : this._detectOrderBlocks(bars, obCfg);
     const mtfFreshOBs = [];
     const mtfByTf = {};
+    const mtfMitByTf = {};
     if (!isRenkoMode && obCfg.enabled && row.otherTfBars) {
       for (const [oTf, oBars] of Object.entries(row.otherTfBars)) {
         if (!Array.isArray(oBars) || oBars.length < 30) continue;
-        const fresh = this._detectOrderBlocks(oBars, obCfg).filter((z) => !z.mitigated);
+        const allZones = this._detectOrderBlocks(oBars, obCfg);
+        const fresh = allZones.filter((z) => !z.mitigated);
+        const mit = allZones.filter((z) => z.mitigated);
         if (fresh.length) mtfByTf[oTf] = fresh;
+        if (mit.length) mtfMitByTf[oTf] = mit;
         for (const z of fresh) mtfFreshOBs.push({ ...z, tf: oTf });
       }
     }
     const lastPx = bars.length ? bars[bars.length - 1].c : null;
-    if (lastPx != null && mtfFreshOBs.length) {
-      for (const [oTf, list] of Object.entries(mtfByTf)) {
-        let bestBull = null;
-        let bestBear = null;
-        for (const z of list) {
+    if (lastPx != null && obCfg.enabled) {
+      const pickNearest = (list, dir) => {
+        let best = null;
+        for (const z of (list || [])) {
+          if (z.dir !== dir) continue;
           const mid = (z.low + z.high) / 2;
-          if (z.dir === 'BULL' && (!bestBull || Math.abs(mid - lastPx) < Math.abs((bestBull.low + bestBull.high) / 2 - lastPx))) bestBull = z;
-          if (z.dir === 'BEAR' && (!bestBear || Math.abs(mid - lastPx) < Math.abs((bestBear.low + bestBear.high) / 2 - lastPx))) bestBear = z;
+          if (!best || Math.abs(mid - lastPx) < Math.abs((best.low + best.high) / 2 - lastPx)) best = z;
         }
-        const fmtW = (z) => { const w = z.high - z.low; return w >= 10 ? `${Math.round(w)}p` : w.toFixed(1); };
-        if (bestBear && !levelTags.some((t) => this._nearPrice(t.value, bestBear.low, 2))) {
-          levelTags.push({ name: `${oTf} BEAR (${fmtW(bestBear)})`, value: +((bestBear.low + bestBear.high) / 2).toFixed(2), color: '#fda4af', bg: 'rgba(136,19,55,0.88)', rank: 3 });
+        return best;
+      };
+      const fmtW = (z) => { const w = z.high - z.low; return w >= 10 ? `${Math.round(w)}p` : w.toFixed(1); };
+      for (const oTf of ['1m', '5m', '15m', '30m', '1h']) {
+        if (oTf === tf) continue;
+        const fBear = pickNearest(mtfByTf[oTf], 'BEAR');
+        const fBull = pickNearest(mtfByTf[oTf], 'BULL');
+        const mBear = !fBear && obCfg.showMitigated ? pickNearest(mtfMitByTf[oTf], 'BEAR') : null;
+        const mBull = !fBull && obCfg.showMitigated ? pickNearest(mtfMitByTf[oTf], 'BULL') : null;
+        const bear = fBear || mBear;
+        const bull = fBull || mBull;
+        if (bear && !levelTags.some((t) => this._nearPrice(t.value, bear.low, 2))) {
+          levelTags.push({
+            name: `${oTf} BEAR (${fmtW(bear)})`,
+            value: +((bear.low + bear.high) / 2).toFixed(2),
+            color: bear.mitigated ? 'rgba(253,164,175,0.65)' : '#fda4af',
+            bg: bear.mitigated ? 'rgba(76,5,25,0.75)' : 'rgba(136,19,55,0.88)',
+            dashed: Boolean(bear.mitigated),
+            rank: bear.mitigated ? 4 : 3,
+          });
         }
-        if (bestBull && !levelTags.some((t) => this._nearPrice(t.value, bestBull.high, 2))) {
-          levelTags.push({ name: `${oTf} BULL (${fmtW(bestBull)})`, value: +((bestBull.low + bestBull.high) / 2).toFixed(2), color: '#86efac', bg: 'rgba(20,83,45,0.88)', rank: 3 });
+        if (bull && !levelTags.some((t) => this._nearPrice(t.value, bull.high, 2))) {
+          levelTags.push({
+            name: `${oTf} BULL (${fmtW(bull)})`,
+            value: +((bull.low + bull.high) / 2).toFixed(2),
+            color: bull.mitigated ? 'rgba(134,239,172,0.65)' : '#86efac',
+            bg: bull.mitigated ? 'rgba(5,46,22,0.75)' : 'rgba(20,83,45,0.88)',
+            dashed: Boolean(bull.mitigated),
+            rank: bull.mitigated ? 4 : 3,
+          });
         }
       }
     }
