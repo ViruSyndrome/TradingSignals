@@ -2221,7 +2221,7 @@ const RangeEmaUI = {
       ? (isNsePrime ? `${idxExch} prime · mid-zone & leave (09:15–12:15 IST)`
         : isNseHunt ? 'Afternoon window (12:15–13:15 IST)'
         : isNseAfternoon ? `${idxExch} afternoon trend (13:15–15:00 IST)`
-        : isNseMark ? `${idxExch} close mark window (15:00–15:45 IST)`
+        : isNseMark ? `${idxExch} open mark window (09:15–09:20 IST)`
         : `${idxExch} closed (opens 09:15 IST)`)
       : (isMcxInst && !isBinanceWeekendNg)
         ? (isMcxDay ? 'MCX opening mark window (09:00–09:30 IST)'
@@ -2524,8 +2524,8 @@ const RangeEmaUI = {
         ${btcConfHtml}
         ${tellHtml}
         ${posLine}
-        <div class="rb-manage-plan">
-          <div class="rb-manage-plan-title">${isNiftyInst ? `${instUpper} ENTER · Model B Bracket` : isMcxInst ? `${instUpper} MCX ENTER · Structural Plan` : 'One ENTER · set-and-forget two legs'}</div>
+        ${isNiftyInst ? '' : `<div class="rb-manage-plan">
+          <div class="rb-manage-plan-title">${isMcxInst ? `${instUpper} MCX ENTER · Structural Plan` : 'One ENTER · set-and-forget two legs'}</div>
           <p class="rb-manage-plan-note">${enterPlanDesc}</p>
           <div class="rb-action-levels">
             <div><span>Entry</span><strong>${this._fmt(eN)}</strong><small class="rb-level-sub">${useSnap ? 'Frozen' : (ladder ? 'H1→M5' : 'Live')}</small></div>
@@ -2534,7 +2534,7 @@ const RangeEmaUI = {
             <div><span>${runnerLabel}</span><strong class="pos-text">${this._fmt(tpB)}</strong>${runnerSub}</div>
           </div>
           ${botBtns}
-        </div>
+        </div>`}
         ${isCryptoInst ? futuresBarHtml : ''}
       `;
     } else {
@@ -2727,7 +2727,7 @@ const RangeEmaUI = {
             <span class="seg-time">13:15</span>
             <span class="seg-name">Trend</span>
           </div>
-          <div class="rb-session-seg ${isNseMark ? 'active' : ''}" title="${idxExch} closing range mark window (15:00–15:45 IST)">
+          <div class="rb-session-seg ${isNseMark ? 'active' : ''}" title="${idxExch} opening 5m Fib anchor (09:15–09:20 IST)">
             <span class="seg-time">15:00</span>
             <span class="seg-name">Close Fib</span>
           </div>
@@ -4344,15 +4344,15 @@ const RangeEmaUI = {
       },
       {
         id: 'nse_close',
-        name: `${exchTag} Close Mark Window`,
-        code: 'CLOSE FIB',
-        startIstMins: 900,   // 15:00 IST
-        endIstMins: 945,     // 15:45 IST
-        startStrIst: '15:00',
-        endStrIst: '15:45',
+        name: `${exchTag} Open Mark Window`,
+        code: 'OPEN FIB',
+        startIstMins: 555,   // 09:15 IST
+        endIstMins: 560,     // 09:20 IST
+        startStrIst: '09:15',
+        endStrIst: '09:20',
         winRate: 'Fib 0–1 Anchor',
-        headline: `Closing range Fib anchor (15:00–15:45 IST)`,
-        rule: `High/Low wicks of 15:00–15:45 IST lock Fib 0, mid-zone 44–56, and Fib 1 for the next ${exchTag} session`
+        headline: `Opening 5m Fib anchor (09:15–09:20 IST)`,
+        rule: `High/Low wicks of 09:15–09:20 IST lock Fib 0, mid-zone 44–56, and Fib 1 for today's ${exchTag} session`
       }
     ] : isNg ? [
       {
