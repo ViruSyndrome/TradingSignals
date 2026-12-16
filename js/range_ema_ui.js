@@ -5115,23 +5115,6 @@ const RangeEmaUI = {
       }
     } else if (row.sessionTell?.targetPrice != null && Number.isFinite(row.sessionTell.targetPrice)) {
       pushTag('🧲 TARGET', row.sessionTell.targetPrice, '#38bdf8', 'rgba(8, 47, 73, 0.94)', { rank: 2 });
-    } else if (trading) {
-      pushTag('STOP', stopPx, COL.stop, 'rgba(60, 10, 10, 0.94)', { priority: true });
-      const tp1Px = action.tp1 ?? o.tp1;
-      if (tp1Px != null) {
-        pushTag('1:1 TP', tp1Px, '#38bdf8', 'rgba(8, 47, 73, 0.94)', { priority: true });
-      }
-      const useLadderTags = !!(action.rrLadder || o.rrLadder || o.setupKind === 'trade2_confirmed');
-      if (useLadderTags) {
-        const tp2Px = action.tp2 ?? o.tp2;
-        const tp3Px = action.tp3 ?? o.tp3;
-        if (tp2Px != null) pushTag('1:2', tp2Px, '#a78bfa', 'rgba(40, 20, 70, 0.92)', { rank: 2 });
-        if (tp3Px != null) pushTag('1:3 TP', tp3Px, COL.exit, 'rgba(10, 40, 20, 0.94)', { priority: true });
-      } else if (action.side === 'LONG' && ahead(exitPx, 'above')) {
-        pushTag('EXIT', exitPx, COL.exit, 'rgba(10, 40, 20, 0.94)', { priority: true });
-      } else if (action.side === 'SHORT' && ahead(exitPx, 'below')) {
-        pushTag('EXIT', exitPx, COL.exit, 'rgba(10, 40, 20, 0.94)', { priority: true });
-      }
     } else {
       const clockId = o.playbook?.clock?.id || 'pre_london';
       // 1. Always show the relevant 15m swing stop side (or 1H RED when at/revisiting pivot)
