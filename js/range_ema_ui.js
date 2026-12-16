@@ -6027,6 +6027,30 @@ const RangeEmaUI = {
             body: `Level ${fmtP(sh.px)} (LTP ${fmtP(lastB.c)})${obNote ? ` · Near ${obNote.dir} OB Q${obNote.quality}` : ''} — watch for stall/reversal`,
           });
         }
+        // 1m Morning Session (09:20-12:05 IST) Red Bar Breakout + Prev-1m WICK SL (±5p) + TP 2x alert
+        if (String(instId).toUpperCase() === 'NIFTY' && this.activeTf() === '1m' && bars.length >= 3) {
+          const prevB = bars[bars.length - 2];
+          const dIst = new Date(lastB.t + 330 * 60000);
+          const minsIst = dIst.getUTCHours() * 60 + dIst.getUTCMinutes();
+          if (minsIst >= 9 * 60 + 20 && minsIst <= 12 * 60 + 5 && lastB.t >= (frBox.t || 0) + 300000) {
+            let mSide = null;
+            if (lastB.c > frBox.high && prevB.c <= frBox.high) mSide = 'LONG';
+            else if (lastB.c < frBox.low && prevB.c >= frBox.low) mSide = 'SHORT';
+            if (mSide) {
+              const slPx = mSide === 'LONG' ? prevB.l - 5 : prevB.h + 5;
+              const tp2Px = mSide === 'LONG' ? lastB.c + 2 * H : lastB.c - 2 * H;
+              const obConflict = freshOBs.find((z) => mSide === 'LONG' ? (z.dir === 'BEAR' && z.low >= lastB.c - 5 && z.low <= lastB.c + 20) : (z.dir === 'BULL' && z.high <= lastB.c + 5 && z.high >= lastB.c - 20));
+              DeskAlerts.maybeNotifyLevel({
+                key: `M1_RB_${instId}|${dayKey}|${mSide}`,
+                instrumentId: instId,
+                tag: `1m-morning-${mSide}`,
+                toast: true,
+                title: `🚀 1m Morning ${mSide} · NIFTY`,
+                body: `Entry ~${fmtP(lastB.c)} · WICK SL ${fmtP(slPx)} · TP +2× ${fmtP(tp2Px)}${obConflict ? ` ⚠️ ${obConflict.dir} OB Q${obConflict.quality} ahead` : ''}`,
+              });
+            }
+          }
+        }
       }
     }
     const elParamBadge = document.getElementById('rbParamshaktiBadge');

@@ -242,5 +242,16 @@ module.exports = {
         NOTIFY_TELEGRAM: 'true',
       },
     },
+    {
+      name: 'nifty-1m-morning-paper',
+      script: './bots/nifty_1m_morning_paper_bot.js',
+      cwd: '.',
+      env: {
+        NIFTY_1M_POLL_MS: '15000',
+        NIFTY_1M_SL_BUF: '5',
+        NIFTY_1M_LOTS: '1',
+        NOTIFY_TELEGRAM: 'true',
+      },
+    },
   ],
 };
