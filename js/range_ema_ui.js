@@ -3980,9 +3980,11 @@ const RangeEmaUI = {
           ctx.strokeRect(x0, topY, x1 - x0, boxH);
           ctx.setLineDash([]);
 
+          const obW = z.high - z.low;
+          const obWStr = obW >= 10 ? `${Math.round(obW)}p` : `${obW.toFixed(d)}`;
           const lbl = z.mitigated
             ? `${isBull ? 'Bull' : 'Bear'} OB (Mit)`
-            : `${isBull ? 'Bull OB' : 'Bear OB'} Q${z.quality} (${Number(z.low).toFixed(d)}–${Number(z.high).toFixed(d)})`;
+            : `${isBull ? 'Bull OB' : 'Bear OB'} Q${z.quality} (${Number(z.low).toFixed(d)}–${Number(z.high).toFixed(d)} · ${obWStr})`;
           ctx.font = 'bold 10px Inter, system-ui, sans-serif';
           const tw = ctx.measureText(lbl).width + 8;
           const lx = Math.min(x1 - tw - 4, area.right - tw - 6);
@@ -5922,11 +5924,12 @@ const RangeEmaUI = {
           if (z.dir === 'BULL' && (!bestBull || Math.abs(mid - lastPx) < Math.abs((bestBull.low + bestBull.high) / 2 - lastPx))) bestBull = z;
           if (z.dir === 'BEAR' && (!bestBear || Math.abs(mid - lastPx) < Math.abs((bestBear.low + bestBear.high) / 2 - lastPx))) bestBear = z;
         }
+        const fmtW = (z) => { const w = z.high - z.low; return w >= 10 ? `${Math.round(w)}p` : w.toFixed(1); };
         if (bestBear && !levelTags.some((t) => this._nearPrice(t.value, bestBear.low, 2))) {
-          levelTags.push({ name: `${oTf} BEAR`, value: +((bestBear.low + bestBear.high) / 2).toFixed(2), color: '#fda4af', bg: 'rgba(136,19,55,0.88)', rank: 3 });
+          levelTags.push({ name: `${oTf} BEAR (${fmtW(bestBear)})`, value: +((bestBear.low + bestBear.high) / 2).toFixed(2), color: '#fda4af', bg: 'rgba(136,19,55,0.88)', rank: 3 });
         }
         if (bestBull && !levelTags.some((t) => this._nearPrice(t.value, bestBull.high, 2))) {
-          levelTags.push({ name: `${oTf} BULL`, value: +((bestBull.low + bestBull.high) / 2).toFixed(2), color: '#86efac', bg: 'rgba(20,83,45,0.88)', rank: 3 });
+          levelTags.push({ name: `${oTf} BULL (${fmtW(bestBull)})`, value: +((bestBull.low + bestBull.high) / 2).toFixed(2), color: '#86efac', bg: 'rgba(20,83,45,0.88)', rank: 3 });
         }
       }
     }
