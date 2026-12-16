@@ -105,7 +105,11 @@ const RangeEmaUI = {
 
   _refreshIntervalMs() {
     const inst = this.activeInstrument() || {};
-    return inst.feed === 'binanceFutures' ? 8 * 1000 : 30 * 1000;
+    if (inst.feed === 'binanceFutures') return 8 * 1000;
+    const tf = this.activeTf();
+    if (tf === '1m') return 10 * 1000;
+    if (tf === '5m') return 15 * 1000;
+    return 30 * 1000;
   },
 
   _scheduleRefresh() {
@@ -157,19 +161,7 @@ const RangeEmaUI = {
     this._scheduleRefresh();
   },
 
-  _refreshIntervalMs() {
-    const inst = this.activeInstrument() || {};
-    return inst.feed === 'binanceFutures' ? 8 * 1000 : 30 * 1000;
-  },
-
-  _scheduleRefresh() {
-    clearInterval(this._timer);
-    const ms = this._refreshIntervalMs();
-    this._timer = setInterval(() => {
-      if (typeof document !== 'undefined' && document.hidden) return;
-      this.refresh();
-    }, ms);
-  },
+  // (_refreshIntervalMs and _scheduleRefresh defined above)
 
   init() {
     const c = this.cfg();

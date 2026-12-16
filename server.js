@@ -90,9 +90,10 @@ app.get('/api/dhan/ohlc', async (req, res) => {
     const cacheKey = `${instrument.dhanSecurityId}|${instrument.dhanExchangeSegment}|${instrument.dhanInstrument}|${apiInt}|${daysBack > 0 ? `d${daysBack}` : `l${cacheLimit}`}`;
     const sliceRows = (r) => (daysBack <= 0 && Array.isArray(r) && r.length > limit) ? r.slice(-limit) : r;
 
+    const cacheMs = apiInt === '1' ? 10_000 : (apiInt === '5' ? 20_000 : DHAN_OHLC_CACHE_MS);
     const cached = _dhanOhlcCache.get(cacheKey);
     const ageMs = cached ? (Date.now() - cached.ts) : Infinity;
-    if (cached && ageMs < DHAN_OHLC_CACHE_MS) {
+    if (cached && ageMs < cacheMs) {
       const out = sliceRows(cached.rows);
       return res.json({ ok: true, rows: out, count: out.length, securityId: instrument.dhanSecurityId, interval, cached: true });
     }
