@@ -929,17 +929,48 @@ const RangeEmaUI = {
       }
     }
 
+    const obOn = this._getObSettings().enabled;
+    const otherTfBars = {
+      ...(tf !== '5m' && bars5m?.length ? { '5m': bars5m } : {}),
+      ...(tf !== '15m' && bars15m?.length ? { '15m': bars15m } : {}),
+      ...(tf !== '30m' && barsFib?.length ? { '30m': barsFib } : {}),
+      ...(tf !== '1h' && firstRedTf === '1h' && bars1h?.length ? { '1h': bars1h } : {}),
+    };
+    if (obOn) {
+      if (!this._mtfObCache) this._mtfObCache = {};
+      const mtfKey = `${instUpperId || instrument.symbol}`;
+      const cachedMtf = this._mtfObCache[mtfKey];
+      const allTfs = ['1m', '5m', '15m', '30m', '1h'].filter((t) => t !== tf && (instrument.timeframes || ['1m', '5m', '15m', '30m', '1h']).includes(t));
+      const needFetch = allTfs.filter((t) => !otherTfBars[t] || otherTfBars[t].length < 30);
+      if (needFetch.length && (!cachedMtf || Date.now() - cachedMtf.ts > 60000)) {
+        const getMtf = (iv, n) => (typeof API.getDeskOHLC === 'function'
+          ? API.getDeskOHLC(instrument, iv, n)
+          : API.getCryptoOHLC(instrument.symbol, iv, n));
+        const fetched = {};
+        const resList = await Promise.allSettled(needFetch.map((t) => getMtf(t, 300)));
+        needFetch.forEach((t, idx) => {
+          if (resList[idx]?.status === 'fulfilled' && Array.isArray(resList[idx].value)) {
+            const bArr = this._klinesToBars(resList[idx].value);
+            if (bArr.length >= 30) fetched[t] = bArr;
+          }
+        });
+        this._mtfObCache[mtfKey] = { ts: Date.now(), byTf: { ...(cachedMtf?.byTf || {}), ...otherTfBars, ...fetched } };
+      }
+      const mtfMap = this._mtfObCache[mtfKey]?.byTf || {};
+      for (const t of allTfs) {
+        if ((!otherTfBars[t] || otherTfBars[t].length < 30) && Array.isArray(mtfMap[t]) && mtfMap[t].length >= 30) {
+          otherTfBars[t] = mtfMap[t];
+        }
+      }
+    }
+
     return {
       symbol: instrument.symbol,
       instrument,
       tf,
       bars: bars30,
       bars1m,
-      otherTfBars: {
-        ...(tf !== '5m' && bars5m?.length ? { '5m': bars5m } : {}),
-        ...(tf !== '15m' && bars15m?.length ? { '15m': bars15m } : {}),
-        ...(tf !== '30m' && barsFib?.length ? { '30m': barsFib } : {}),
-      },
+      otherTfBars,
       fibMagnet,
       sessionTell,
       readout,
@@ -3400,95 +3431,9 @@ const RangeEmaUI = {
         return;
       },
 
-      afterDraw(chart) {
-        // Left-margin pills: only show when hovering or pinned, never permanently pollute the chart margin
-        const pf = chart.$rbHoveredPriorFib || chart.$rbPinnedPriorFib;
-        if (!pf) return;
-        const yScale = chart.scales.y;
-        const area = chart.chartArea;
-        if (!yScale || !area) return;
-        const ctx = chart.ctx;
-        const compact = !!chart.$rbCompact;
-        const d = chart.$rbDecimals ?? 2;
-        const isHovered = !!(chart.$rbHoveredPriorFib || chart.$rbPinnedPriorFib);
-        const isPinned = !!chart.$rbPinnedPriorFib && chart.$rbPinnedPriorFib === pf;
-        const hoveredLevel = chart.$rbHoveredLevel;
-
-        const items = [
-          { key: 'high', val: pf.high, prefix: 'H', dotCol: '#22c55e', textCol: '#4ade80' },
-          ...(pf.mid != null ? [{ key: 'mid', val: pf.mid, prefix: 'Mid', dotCol: '#38bdf8', textCol: '#7dd3fc' }] : []),
-          { key: 'low', val: pf.low, prefix: 'L', dotCol: '#ef4444', textCol: '#f87171' },
-        ];
-
-        ctx.save();
-        ctx.font = compact
-          ? 'bold 9px Outfit, system-ui, sans-serif'
-          : 'bold 9.5px Outfit, system-ui, sans-serif';
-
-        const placedY = [];
-        const minGap = compact ? 15 : 17;
-
-        for (const item of items) {
-          if (item.val == null || !Number.isFinite(item.val)) continue;
-          let y = yScale.getPixelForValue(item.val);
-          if (!Number.isFinite(y)) continue;
-          if (y < area.top + 6 || y > area.bottom - 6) continue;
-
-          for (let g = 0; g < 6; g++) {
-            let hit = false;
-            for (const py of placedY) {
-              if (Math.abs(y - py) < minGap) {
-                y += (y >= py ? minGap : -minGap);
-                hit = true;
-                break;
-              }
-            }
-            if (!hit) break;
-            y = Math.max(area.top + 8, Math.min(area.bottom - 8, y));
-          }
-          placedY.push(y);
-
-          const isItemActive = isHovered && (hoveredLevel === item.key || hoveredLevel === 'box');
-          const priceStr = Number(item.val).toFixed(d);
-          const dayTag = (!compact && item.prefix === 'H' && pf.dayLabel) ? ` · ${pf.dayLabel}` : '';
-          const pinTag = (isPinned && item.prefix === 'H') ? ' 📌' : '';
-          const label = `${item.prefix} ${priceStr}${dayTag}${pinTag}`;
-          const tw = ctx.measureText(label).width;
-          const boxW = tw + 16;
-          const boxH = compact ? 13 : 15;
-          const boxX = area.left + (compact ? 3 : 5);
-          const boxY = y - boxH / 2;
-
-          // Subtle 0.55 opacity resting bookmark; bright 1.0 opacity when hovered/pinned!
-          ctx.globalAlpha = isItemActive ? 1.0 : (isHovered ? 0.85 : 0.55);
-
-          // Dark pill with subtle colored border
-          ctx.fillStyle = isItemActive ? 'rgba(15, 23, 42, 0.98)' : 'rgba(15, 23, 42, 0.80)';
-          ctx.strokeStyle = item.dotCol;
-          ctx.lineWidth = isItemActive ? 1.5 : 1;
-          ctx.beginPath();
-          if (typeof ctx.roundRect === 'function') {
-            ctx.roundRect(boxX, boxY, boxW, boxH, 3);
-          } else {
-            ctx.rect(boxX, boxY, boxW, boxH);
-          }
-          ctx.fill();
-          ctx.stroke();
-
-          // Dot (Green for High, Cyan for Mid, Red for Low)
-          ctx.fillStyle = item.dotCol;
-          ctx.beginPath();
-          ctx.arc(boxX + 6, y, isItemActive ? 3 : 2.5, 0, Math.PI * 2);
-          ctx.fill();
-
-          // Label text
-          ctx.fillStyle = isItemActive ? '#ffffff' : item.textCol;
-          ctx.textAlign = 'left';
-          ctx.textBaseline = 'middle';
-          ctx.fillText(label, boxX + 12, y);
-        }
-
-        ctx.restore();
+      afterDraw() {
+        // Left-margin H/Mid/L pills removed to keep chart margin clean.
+        return;
       },
     };
   },
@@ -5958,32 +5903,31 @@ const RangeEmaUI = {
     const obCfg = this._getObSettings();
     this._chart.$rbOrderBlocks = isRenkoMode ? [] : this._detectOrderBlocks(bars, obCfg);
     const mtfFreshOBs = [];
+    const mtfByTf = {};
     if (!isRenkoMode && obCfg.enabled && row.otherTfBars) {
       for (const [oTf, oBars] of Object.entries(row.otherTfBars)) {
         if (!Array.isArray(oBars) || oBars.length < 30) continue;
-        for (const z of this._detectOrderBlocks(oBars, obCfg)) {
-          if (!z.mitigated) mtfFreshOBs.push({ ...z, tf: oTf });
-        }
+        const fresh = this._detectOrderBlocks(oBars, obCfg).filter((z) => !z.mitigated);
+        if (fresh.length) mtfByTf[oTf] = fresh;
+        for (const z of fresh) mtfFreshOBs.push({ ...z, tf: oTf });
       }
     }
     const lastPx = bars.length ? bars[bars.length - 1].c : null;
-    let nearMtfBear = null;
-    let nearMtfBull = null;
     if (lastPx != null && mtfFreshOBs.length) {
-      for (const z of mtfFreshOBs) {
-        const mid = (z.low + z.high) / 2;
-        if (z.dir === 'BEAR' && mid >= lastPx - (lastPx * 0.002)) {
-          if (!nearMtfBear || Math.abs(mid - lastPx) < Math.abs((nearMtfBear.low + nearMtfBear.high) / 2 - lastPx)) nearMtfBear = z;
+      for (const [oTf, list] of Object.entries(mtfByTf)) {
+        let bestBull = null;
+        let bestBear = null;
+        for (const z of list) {
+          const mid = (z.low + z.high) / 2;
+          if (z.dir === 'BULL' && (!bestBull || Math.abs(mid - lastPx) < Math.abs((bestBull.low + bestBull.high) / 2 - lastPx))) bestBull = z;
+          if (z.dir === 'BEAR' && (!bestBear || Math.abs(mid - lastPx) < Math.abs((bestBear.low + bestBear.high) / 2 - lastPx))) bestBear = z;
         }
-        if (z.dir === 'BULL' && mid <= lastPx + (lastPx * 0.002)) {
-          if (!nearMtfBull || Math.abs(mid - lastPx) < Math.abs((nearMtfBull.low + nearMtfBull.high) / 2 - lastPx)) nearMtfBull = z;
+        if (bestBear && !levelTags.some((t) => this._nearPrice(t.value, bestBear.low, 2))) {
+          levelTags.push({ name: `${oTf} BEAR`, value: +((bestBear.low + bestBear.high) / 2).toFixed(2), color: '#fda4af', bg: 'rgba(136,19,55,0.88)', rank: 3 });
         }
-      }
-      if (nearMtfBear && !levelTags.some((t) => this._nearPrice(t.value, nearMtfBear.low, 2))) {
-        levelTags.push({ name: `${nearMtfBear.tf} BEAR OB`, value: +((nearMtfBear.low + nearMtfBear.high) / 2).toFixed(2), color: '#fda4af', bg: 'rgba(136,19,55,0.88)', rank: 3 });
-      }
-      if (nearMtfBull && !levelTags.some((t) => this._nearPrice(t.value, nearMtfBull.high, 2))) {
-        levelTags.push({ name: `${nearMtfBull.tf} BULL OB`, value: +((nearMtfBull.low + nearMtfBull.high) / 2).toFixed(2), color: '#86efac', bg: 'rgba(20,83,45,0.88)', rank: 3 });
+        if (bestBull && !levelTags.some((t) => this._nearPrice(t.value, bestBull.high, 2))) {
+          levelTags.push({ name: `${oTf} BULL`, value: +((bestBull.low + bestBull.high) / 2).toFixed(2), color: '#86efac', bg: 'rgba(20,83,45,0.88)', rank: 3 });
+        }
       }
     }
     this._chart.$rbLevelTags = levelTags;
@@ -6014,10 +5958,10 @@ const RangeEmaUI = {
       const atrNow = o.atr14 || (bars.slice(-14).reduce((s, b) => s + (b.h - b.l), 0) / Math.min(14, bars.length));
       const atrPct = lastB.c > 0 ? ((atrNow / lastB.c) * 100).toFixed(2) : '0.00';
       const rowHtml = (k, v, col) => `<div style="display:flex;justify-content:space-between;gap:10px;"><span style="color:#94a3b8;">${k}</span><strong style="color:${col};">${v}</strong></div>`;
-      const mtfParts = [];
-      if (nearMtfBull) mtfParts.push(`${nearMtfBull.tf} B`);
-      if (nearMtfBear) mtfParts.push(`${nearMtfBear.tf} S`);
-      const mtfTxt = obCfg.enabled ? (mtfParts.length ? mtfParts.join(' · ') : 'NONE') : 'OFF';
+      const mtfParts = ['1m', '5m', '15m', '30m', '1h']
+        .filter((t) => mtfByTf[t]?.length)
+        .map((t) => `${t}:${mtfByTf[t].filter((z) => z.dir === 'BULL').length}B/${mtfByTf[t].filter((z) => z.dir === 'BEAR').length}S`);
+      const mtfTxt = obCfg.enabled ? (mtfParts.length ? mtfParts.join(' ') : 'NONE') : 'OFF';
       elMatrix.innerHTML =
         `<div style="color:#facc15;font-weight:700;font-size:9.5px;border-bottom:1px solid rgba(148,163,184,0.2);margin-bottom:2px;padding-bottom:1px;">⚡ POWER MATRIX</div>` +
         rowHtml('EMA30', mahaBull === null ? '—' : (mahaBull ? 'BULL' : 'BEAR'), mahaBull ? '#4ade80' : '#f87171') +
