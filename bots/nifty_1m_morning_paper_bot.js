@@ -1,14 +1,18 @@
 'use strict';
 
 /**
- * nifty_1m_morning_paper_bot.js — NIFTY 1m Morning Session Paper Bot (3-Book Live Comparison)
+ * nifty_1m_morning_paper_bot.js — NIFTY 1m Paper Bot (5-Book Live Comparison, 1 Process)
  *
- * Validated on 32d real Dhan NIFTY 1m (with 1m EMA 30 alignment, 09:20-12:15 IST, WICK SL ±5p, TP +2x):
- *   - Book 5p  (Lock +5p  @ +1x, TP +2x): 35.7% WR | PF 2.05 | +441p (+₹28,639) | DD ₹9,224
- *   - Book 10p (Lock +10p @ +1x, TP +2x): 53.6% WR | PF 1.89 | +373p (+₹24,219) | DD ₹9,224
- *   - Book 15p (Lock +15p @ +1x, TP +2x): 53.6% WR | PF 1.82 | +344p (+₹22,373) | DD ₹9,224
+ * Morning (09:20-12:15 IST, 1 trade/day):
+ *   - book5p  (Lock +5p  @ +1x, TP +2x): 35.7% WR | PF 2.05 | +441p (+₹28,639) | DD ₹9,224
+ *   - book10p (Lock +10p @ +1x, TP +2x): 53.6% WR | PF 1.89 | +373p (+₹24,219) | DD ₹9,224
+ *   - book15p (Lock +15p @ +1x, TP +2x): 53.6% WR | PF 1.82 | +344p (+₹22,373) | DD ₹9,224
  *
- * All 3 books share the exact same 1m/5m/LTP polls — ZERO extra Dhan API calls.
+ * Full Day (09:20-15:15 IST, up to 3 trades/day):
+ *   - full5p_3d  (Lock +5p  @ +1x, TP +2x): 33.8% WR | PF 2.14 | +1,066p (+₹69,316) | DD ₹11,674
+ *   - full10p_3d (Lock +10p @ +1x, TP +2x): 57.7% WR | PF 2.12 | +1,051p (+₹68,315) | DD ₹11,674
+ *
+ * All 5 books share the exact same 1m/5m/LTP polls — ZERO extra Dhan API calls.
  */
 
 require('dotenv').config();
@@ -38,33 +42,33 @@ const LOT_QTY = 65;
 const FUT_FEE_PTS = 5;
 const OPT_FEE_RS_PER_LOT = 200;
 const MORNING_END_MINS = 12 * 60 + 15; // 12:15 IST
+const FULLDAY_END_MINS = 15 * 60 + 15; // 15:15 IST
 const ONCE = process.argv.includes('--once');
 const OFFLINE = process.argv.includes('--offline');
 
 const BOOKS = [
-  { key: 'book5p', label: 'Lock +5p (BE)', lockPts: 5 },
-  { key: 'book10p', label: 'Lock +10p', lockPts: 10 },
-  { key: 'book15p', label: 'Lock +15p', lockPts: 15 },
+  { key: 'book5p', label: 'Morn +5p (1/d)', lockPts: 5, endMins: MORNING_END_MINS, maxTr: 1 },
+  { key: 'book10p', label: 'Morn +10p (1/d)', lockPts: 10, endMins: MORNING_END_MINS, maxTr: 1 },
+  { key: 'book15p', label: 'Morn +15p (1/d)', lockPts: 15, endMins: MORNING_END_MINS, maxTr: 1 },
+  { key: 'full5p_3d', label: 'Full +5p (3/d)', lockPts: 5, endMins: FULLDAY_END_MINS, maxTr: 3 },
+  { key: 'full10p_3d', label: 'Full +10p (3/d)', lockPts: 10, endMins: FULLDAY_END_MINS, maxTr: 3 },
 ];
 
 const rawNotify = createNotifier(BOT_NAME);
 const notify = async (msg) => (OFFLINE ? null : rawNotify(msg));
 
 function makeEmptyBook() {
-  return { pos: null, trades: 0, wins: 0, netIdxPts: 0, netFutRs: 0, optNetRs: 0, recentTrades: [] };
+  return { pos: null, dayTrades: 0, trades: 0, wins: 0, netIdxPts: 0, netFutRs: 0, optNetRs: 0, recentTrades: [] };
 }
 
 function makeDefaultState() {
+  const books = {};
+  for (const c of BOOKS) books[c.key] = makeEmptyBook();
   return {
     bot: BOT_NAME,
     lastDay: '',
-    dayEntered: false,
     lastProcessed1mTs: 0,
-    books: {
-      book5p: makeEmptyBook(),
-      book10p: makeEmptyBook(),
-      book15p: makeEmptyBook(),
-    },
+    books,
     lastBootPingAt: 0,
   };
 }
@@ -164,34 +168,29 @@ async function scanOnce(dhan, st) {
 
   if (st.lastDay !== clk.dateStr) {
     st.lastDay = clk.dateStr;
-    st.dayEntered = false;
+    for (const c of BOOKS) st.books[c.key].dayTrades = 0;
   }
 
   // 1. Intrabar LTP check across any open books (single LTP call!)
   const anyOpen = BOOKS.some((c) => Boolean(st.books[c.key].pos));
   if (anyOpen) {
-    if (clk.mins >= MORNING_END_MINS) {
-      const spot = await getSpotLtp(dhan, 'NIFTY').catch(() => 0);
-      for (const c of BOOKS) {
-        const p = st.books[c.key].pos;
-        if (p) await closeBookPos(dhan, st, c, spot > 0 ? spot : p.entryIdx, 'MORNING_EOD_1215');
-      }
-      return;
-    }
     const ltp = await getSpotLtp(dhan, 'NIFTY').catch(() => 0);
-    if (ltp > 0) {
-      for (const c of BOOKS) {
-        const p = st.books[c.key].pos;
-        if (!p) continue;
-        if ((p.side === 'LONG' && ltp >= p.tp2Idx) || (p.side === 'SHORT' && ltp <= p.tp2Idx)) {
-          await closeBookPos(dhan, st, c, p.tp2Idx, 'TP_2X_LTP');
-        } else if ((p.side === 'LONG' && ltp <= p.slIdx) || (p.side === 'SHORT' && ltp >= p.slIdx)) {
-          await closeBookPos(dhan, st, c, p.slIdx, p.locked ? `LOCK_${c.lockPts}P_LTP` : 'WICK_SL_LTP');
-        } else if (!p.locked && ((p.side === 'LONG' && ltp >= p.tp1Idx) || (p.side === 'SHORT' && ltp <= p.tp1Idx))) {
-          p.locked = true;
-          const flr = lockFloorPrice(p, c.lockPts);
-          p.slIdx = p.side === 'LONG' ? Math.max(p.slIdx, flr) : Math.min(p.slIdx, flr);
-        }
+    for (const c of BOOKS) {
+      const p = st.books[c.key].pos;
+      if (!p) continue;
+      if (clk.mins >= c.endMins) {
+        await closeBookPos(dhan, st, c, ltp > 0 ? ltp : p.entryIdx, c.endMins === MORNING_END_MINS ? 'MORNING_EOD_1215' : 'EOD_1515');
+        continue;
+      }
+      if (!(ltp > 0)) continue;
+      if ((p.side === 'LONG' && ltp >= p.tp2Idx) || (p.side === 'SHORT' && ltp <= p.tp2Idx)) {
+        await closeBookPos(dhan, st, c, p.tp2Idx, 'TP_2X_LTP');
+      } else if ((p.side === 'LONG' && ltp <= p.slIdx) || (p.side === 'SHORT' && ltp >= p.slIdx)) {
+        await closeBookPos(dhan, st, c, p.slIdx, p.locked ? `LOCK_${c.lockPts}P_LTP` : 'WICK_SL_LTP');
+      } else if (!p.locked && ((p.side === 'LONG' && ltp >= p.tp1Idx) || (p.side === 'SHORT' && ltp <= p.tp1Idx))) {
+        p.locked = true;
+        const flr = lockFloorPrice(p, c.lockPts);
+        p.slIdx = p.side === 'LONG' ? Math.max(p.slIdx, flr) : Math.min(p.slIdx, flr);
       }
     }
   }
@@ -224,7 +223,7 @@ async function scanOnce(dhan, st) {
     st.lastProcessed1mTs = b.t;
     if (b.t < frEndTs) continue;
 
-    // Manage open positions across all 3 books
+    // Manage open positions across all 5 books
     for (const c of BOOKS) {
       const p = st.books[c.key].pos;
       if (!p) continue;
@@ -241,57 +240,64 @@ async function scanOnce(dhan, st) {
         const flr = lockFloorPrice(p, c.lockPts);
         p.slIdx = p.side === 'LONG' ? Math.max(p.slIdx, flr) : Math.min(p.slIdx, flr);
       }
-      if (clk.mins >= MORNING_END_MINS) {
-        await closeBookPos(dhan, st, c, b.c, 'MORNING_EOD_1215');
+      if (clk.mins >= c.endMins) {
+        await closeBookPos(dhan, st, c, b.c, c.endMins === MORNING_END_MINS ? 'MORNING_EOD_1215' : 'EOD_1515');
       }
     }
 
-    // Check fresh Morning entry (1m EMA 30 aligned, 09:20-12:05 IST, max 1/day)
-    if (!st.dayEntered && clk.mins >= 9 * 60 + 20 && clk.mins < MORNING_END_MINS - 10) {
+    // Check fresh entry (1m EMA 30 aligned)
+    if (clk.mins >= 9 * 60 + 20) {
       let side = null;
       if (b.c > fr.high && prev.c <= fr.high) side = 'LONG';
       else if (b.c < fr.low && prev.c >= fr.low) side = 'SHORT';
       const e = ema30[i];
       if (side && e != null && ((side === 'LONG' && b.c > e) || (side === 'SHORT' && b.c < e))) {
-        const slIdx = +(side === 'LONG' ? prev.l - SL_BUFFER_PTS : prev.h + SL_BUFFER_PTS).toFixed(2);
-        const tp1Idx = +(side === 'LONG' ? b.c + H : b.c - H).toFixed(2);
-        const tp2Idx = +(side === 'LONG' ? b.c + 2 * H : b.c - 2 * H).toFixed(2);
+        const eligible = BOOKS.filter((c) => {
+          const bk = st.books[c.key];
+          return !bk.pos && bk.dayTrades < c.maxTr && clk.mins < c.endMins - 15;
+        });
+        if (eligible.length > 0) {
+          const slIdx = +(side === 'LONG' ? prev.l - SL_BUFFER_PTS : prev.h + SL_BUFFER_PTS).toFixed(2);
+          const tp1Idx = +(side === 'LONG' ? b.c + H : b.c - H).toFixed(2);
+          const tp2Idx = +(side === 'LONG' ? b.c + 2 * H : b.c - 2 * H).toFixed(2);
 
-        let optSnap = null;
-        try {
-          optSnap = await resolveSwingOption({
-            dhan,
-            side,
-            spot: b.c,
-            minDteDays: 7,
-            maxDteDays: 25,
-            strikeMode: 'atm',
-          });
-        } catch (_) {}
+          let optSnap = null;
+          try {
+            optSnap = await resolveSwingOption({
+              dhan,
+              side,
+              spot: b.c,
+              minDteDays: 7,
+              maxDteDays: 25,
+              strikeMode: 'atm',
+            });
+          } catch (_) {}
 
-        for (const c of BOOKS) {
-          st.books[c.key].pos = {
-            day: clk.dateStr,
-            side,
-            entryIdx: b.c,
-            slIdx,
-            tp1Idx,
-            tp2Idx,
-            locked: false,
-            optLabel: optSnap?.label || null,
-            optSecurityId: optSnap?.securityId || null,
-            entryOpt: optSnap?.ltp || 0,
-            delta: optSnap?.delta || 0.5,
-          };
+          for (const c of eligible) {
+            const bk = st.books[c.key];
+            bk.pos = {
+              day: clk.dateStr,
+              side,
+              entryIdx: b.c,
+              slIdx,
+              tp1Idx,
+              tp2Idx,
+              locked: false,
+              optLabel: optSnap?.label || null,
+              optSecurityId: optSnap?.securityId || null,
+              entryOpt: optSnap?.ltp || 0,
+              delta: optSnap?.delta || 0.5,
+            };
+            bk.dayTrades += 1;
+          }
+
+          await notify(
+            `🟢 [ENTER ${eligible.map((c) => c.label).join(' · ')}] NIFTY 1m ${side} (EMA30 ✅)\n` +
+            `Entry: ${b.c.toFixed(1)} | WICK SL: ${slIdx.toFixed(1)} (Prev 1m ±${SL_BUFFER_PTS}p)\n` +
+            `Targets: +1× ${tp1Idx.toFixed(1)} · +2× ${tp2Idx.toFixed(1)}\n` +
+            `${optSnap ? `Opt: ${optSnap.label} @ ₹${optSnap.ltp} (1 lot = 65)` : 'Opt: Index tracking'}`
+          );
         }
-        st.dayEntered = true;
-
-        await notify(
-          `🟢 [ENTER 3-BOOK PAPER] NIFTY 1m Morning ${side} (EMA30 ✅)\n` +
-          `Entry: ${b.c.toFixed(1)} | WICK SL: ${slIdx.toFixed(1)} (Prev 1m ±${SL_BUFFER_PTS}p)\n` +
-          `Targets: +1× ${tp1Idx.toFixed(1)} (Locks +5p / +10p / +15p) · +2× ${tp2Idx.toFixed(1)}\n` +
-          `${optSnap ? `Opt: ${optSnap.label} @ ₹${optSnap.ltp} (1 lot = 65)` : 'Opt: Index tracking'}`
-        );
       }
     }
   }
@@ -300,7 +306,7 @@ async function scanOnce(dhan, st) {
 async function main() {
   const st = loadJsonState(STATE_PATH, makeDefaultState);
   const dhan = isDhanConfigured() ? createDhanClient() : null;
-  console.log(`[${BOT_NAME}] Starting (3-Book PAPER) | NIFTY 1m Morning + EMA30 | Lock +5p/+10p/+15p @ +1x | TP +2x`);
+  console.log(`[${BOT_NAME}] Starting (5-Book PAPER) | 3 Morning (1/d) + 2 Full-Day (3/d) | EMA30 | WICK SL ±${SL_BUFFER_PTS}p | TP +2x`);
 
   if (!OFFLINE && Date.now() - (st.lastBootPingAt || 0) > 30 * 60 * 1000) {
     st.lastBootPingAt = Date.now();
@@ -310,8 +316,9 @@ async function main() {
       return `${c.label}: ${b.wins}W/${b.trades - b.wins}L (${b.netFutRs >= 0 ? '+' : ''}₹${b.netFutRs})`;
     }).join(' | ');
     await notify(
-      `🤖 NIFTY 1m Morning 3-Book Paper Bot STARTED\n` +
-      `EMA30 ✅ | Prev-1m WICK SL (±${SL_BUFFER_PTS}p) | Lock +5p / +10p / +15p @ +1× | TP +2×\n` +
+      `🤖 NIFTY 1m 5-Book Paper Bot STARTED\n` +
+      `Morning (1/d): +5p / +10p / +15p | Full Day (3/d): +5p / +10p\n` +
+      `EMA30 ✅ | Prev-1m WICK SL (±${SL_BUFFER_PTS}p) | TP @ +2×\n` +
       `Scoreboard: ${sb}`
     );
   }
