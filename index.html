@@ -859,16 +859,16 @@
             <p style="margin:0; font-size:12px; color:#94a3b8;">Top-right <strong>⚡ POWER MATRIX</strong> summarizes <code>EMA30</code> (trend), <code>INT</code> (price vs Red Bar H/L), <code>OB</code> (fresh Bull/Bear Order Blocks), <code>BIAS</code>, and <code>RISK</code> (ATR%). <strong>Ultimate Power</strong> combines Power ST + AI Renko ST + ADX(14) + Vol Band.</p>
           </div>
           <div style="background:rgba(255,255,255,0.03); border:1px solid rgba(255,255,255,0.07); border-radius:8px; padding:12px;">
-            <h3 style="font-size:13px; font-weight:700; color:#4ade80; margin:0 0 6px;">🧱 04 — Order Blocks (`🧱 OB`)</h3>
-            <p style="margin:0; font-size:12px; color:#94a3b8;">Detects displacement breaks of confirmed swings (`ob_strength: 5`, `origin: 12`, `body/ATR &gt;= 0.8`, `min quality: 65`). Fresh unmitigated OBs stay solid; toggle <em>Show mitigated (past) OBs</em> to inspect historical zones as dashed boxes.</p>
+            <h3 style="font-size:13px; font-weight:700; color:#4ade80; margin:0 0 6px;">🧱 04 — Order Blocks (`🧱 OB`) &amp; Alerts</h3>
+            <p style="margin:0; font-size:12px; color:#94a3b8;">Detects displacement breaks of confirmed swings (`ob_strength: 5`, `origin: 12`, `body/ATR &gt;= 0.8`, `min quality: 65`). Fresh unmitigated OBs stay solid and trigger <strong>Alerts ON</strong> notifications on touch, alongside <code>±1×/±2×</code> Red Bar shelf &amp; <code>1m</code> Morning breakout alerts.</p>
           </div>
           <div style="background:rgba(255,255,255,0.03); border:1px solid rgba(255,255,255,0.07); border-radius:8px; padding:12px;">
             <h3 style="font-size:13px; font-weight:700; color:#fbbf24; margin:0 0 6px;">⚖️ Zenith Red Bar &amp; Fib Boxes</h3>
-            <p style="margin:0; font-size:12px; color:#94a3b8;">Gold dotted box = Mark Fib (`0·44·50·56·1`). Red Bar (`5m` India, `30m` Global) plots `±1×` stepped shelves + `EMA 30 ± 1.5× ATR` Vol Band. Timeframes include <code>1m</code>, <code>5m</code>, <code>15m</code>, <code>30m</code>, <code>1h</code>.</p>
+            <p style="margin:0; font-size:12px; color:#94a3b8;">Gold box = Mark Fib (`0·44·50·56·1`). Red Bar (`5m` India, `30m` Global) plots clean solid <code>±1×/±2×</code> target shelves + `EMA 30 ± 1.5× ATR` Vol Band (redundant dotted overlays removed). Timeframes: <code>1m</code>, <code>5m</code>, <code>15m</code>, <code>30m</code>, <code>1h</code>.</p>
           </div>
           <div style="background:rgba(255,255,255,0.03); border:1px solid rgba(255,255,255,0.07); border-radius:8px; padding:12px;">
             <h3 style="font-size:13px; font-weight:700; color:#a78bfa; margin:0 0 6px;">🧭 Chart Navigation &amp; Refresh</h3>
-            <p style="margin:0; font-size:12px; color:#94a3b8;">Binance tabs (<code>BTC, ETH, XAU, CRUDE, NATGAS</code>) auto-refresh every <strong>8s</strong>; Dhan tabs (<code>NIFTY, SENSEX</code>) refresh every <strong>30s</strong> (45s server cache). Drag Y/X axes to scale; double-click axis to reset; <strong>History · ⏭ Live</strong> snaps back.</p>
+            <p style="margin:0; font-size:12px; color:#94a3b8;">Binance tabs refresh every <strong>8s</strong>; Dhan tabs (<code>NIFTY, SENSEX</code>) refresh every <strong>10s</strong> on <code>1m</code>, <strong>15s</strong> on <code>5m</code>, and <strong>30s</strong> on <code>15m+</code> (backed by a serialized shared server queue). Drag Y/X axes to scale; double-click to reset.</p>
           </div>
         </div>
 
