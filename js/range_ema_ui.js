@@ -4264,6 +4264,52 @@ const RangeEmaUI = {
           ctx.textBaseline = 'middle';
           ctx.fillText(label, x + padX, y);
         }
+
+        // Crosshair vertical line + highlighted time pill on X-axis for hovered candle
+        const active = chart.tooltip?._active;
+        const times = chart.$rbTimes;
+        if (Array.isArray(active) && active.length && Array.isArray(times)) {
+          const act = active[0];
+          const idx = act.index ?? act.dataIndex;
+          const px = act.element?.x;
+          const ts = idx != null ? times[idx] : null;
+          if (Number.isFinite(px) && ts && px >= area.left && px <= area.right) {
+            ctx.strokeStyle = 'rgba(148, 163, 184, 0.35)';
+            ctx.lineWidth = 1;
+            ctx.setLineDash([3, 3]);
+            ctx.beginPath();
+            ctx.moveTo(px, area.top);
+            ctx.lineTo(px, area.bottom);
+            ctx.stroke();
+            ctx.setLineDash([]);
+
+            const dt = new Date(ts);
+            const tStr = dt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
+            const dStr = dt.toLocaleDateString([], { day: 'numeric', month: 'short' });
+            const xLbl = `${dStr} ${tStr}`;
+            ctx.font = compact ? '600 9px Outfit, system-ui, sans-serif' : '600 10px Outfit, system-ui, sans-serif';
+            const xtw = ctx.measureText(xLbl).width;
+            const xPad = 6;
+            const xW = xtw + xPad * 2;
+            const xH = compact ? 15 : 17;
+            const xBoxX = Math.max(area.left + 2, Math.min(area.right - xW - 2, px - xW / 2));
+            const xBoxY = area.bottom + 2;
+
+            ctx.fillStyle = '#1e293b';
+            ctx.strokeStyle = '#38bdf8';
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            if (typeof ctx.roundRect === 'function') ctx.roundRect(xBoxX, xBoxY, xW, xH, 3);
+            else ctx.rect(xBoxX, xBoxY, xW, xH);
+            ctx.fill();
+            ctx.stroke();
+
+            ctx.fillStyle = '#f8fafc';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(xLbl, xBoxX + xW / 2, xBoxY + xH / 2 + 0.5);
+          }
+        }
         ctx.restore();
       },
     };
