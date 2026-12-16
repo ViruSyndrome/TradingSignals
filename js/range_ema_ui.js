@@ -4172,7 +4172,8 @@ const RangeEmaUI = {
         const area = chart.chartArea;
         if (!yScale || !area) return;
         const ctx = chart.ctx;
-        const placed = [];
+        const placedRight = [];
+        const placedLeft = [];
         const compact = !!chart.$rbCompact;
         const minGap = compact ? 16 : 14;
         const axisX = area.right;
@@ -4183,6 +4184,8 @@ const RangeEmaUI = {
           : '600 10px Outfit, system-ui, sans-serif';
         for (const t of tags) {
           if (t.value == null || !Number.isFinite(t.value)) continue;
+          const isLeft = t.side === 'left';
+          const placed = isLeft ? placedLeft : placedRight;
           let y = yScale.getPixelForValue(t.value);
           if (!Number.isFinite(y)) continue;
           if (y < area.top - 2 || y > area.bottom + 2) continue;
@@ -4212,17 +4215,23 @@ const RangeEmaUI = {
           const tw = ctx.measureText(label).width;
           const boxW = tw + padX * 2;
           const boxH = compact ? 13 : 15;
-          // Draw cleanly over the right Y-axis gutter (never over the latest candles)
-          const x = Math.max(area.left + 2, Math.min(axisX + (compact ? 2 : 4), chart.width - boxW - 2));
+          const x = isLeft
+            ? area.left + (compact ? 4 : 6)
+            : Math.max(area.left + 2, Math.min(axisX + (compact ? 2 : 4), chart.width - boxW - 2));
 
-          // Short tick from the plot right edge into the axis pill
+          // Short tick from the axis edge into the pill
           ctx.strokeStyle = t.color || '#e2e8f0';
           ctx.globalAlpha = 0.7;
           ctx.lineWidth = 1.5;
           ctx.setLineDash([]);
           ctx.beginPath();
-          ctx.moveTo(axisX - 6, y);
-          ctx.lineTo(x, y);
+          if (isLeft) {
+            ctx.moveTo(area.left, y);
+            ctx.lineTo(x, y);
+          } else {
+            ctx.moveTo(axisX - 6, y);
+            ctx.lineTo(x, y);
+          }
           ctx.stroke();
           ctx.globalAlpha = 1;
 
@@ -5947,6 +5956,7 @@ const RangeEmaUI = {
             color: bear.mitigated ? 'rgba(253,164,175,0.65)' : '#fda4af',
             bg: bear.mitigated ? 'rgba(76,5,25,0.75)' : 'rgba(136,19,55,0.88)',
             dashed: Boolean(bear.mitigated),
+            side: 'left',
             rank: bear.mitigated ? 4 : 3,
           });
         }
@@ -5957,6 +5967,7 @@ const RangeEmaUI = {
             color: bull.mitigated ? 'rgba(134,239,172,0.65)' : '#86efac',
             bg: bull.mitigated ? 'rgba(5,46,22,0.75)' : 'rgba(20,83,45,0.88)',
             dashed: Boolean(bull.mitigated),
+            side: 'left',
             rank: bull.mitigated ? 4 : 3,
           });
         }
