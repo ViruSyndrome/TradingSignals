@@ -6044,8 +6044,9 @@ const RangeEmaUI = {
         rowHtml('RISK', `${atrPct}%`, '#cbd5e1');
       elMatrix.style.display = 'block';
     }
-    if (typeof DeskAlerts !== 'undefined' && DeskAlerts.enabled() && bars.length) {
+    if (typeof DeskAlerts !== 'undefined' && DeskAlerts.enabled() && bars.length >= 2) {
       const lastB = bars[bars.length - 1];
+      const prevB = bars[bars.length - 2];
       const frBox = o.firstRed1h || o.chartFirstRed;
       const freshOBs = (this._chart.$rbOrderBlocks || []).filter((z) => !z.mitigated);
       const dec = inst.priceDecimals ?? 2;
@@ -6055,12 +6056,14 @@ const RangeEmaUI = {
       const nearOb = freshOBs.find((z) => lastB.l <= z.high && lastB.h >= z.low);
       const nearMtfOb = nearOb ? null : mtfFreshOBs.find((z) => lastB.l <= z.high && lastB.h >= z.low);
       const obHit = nearOb || nearMtfOb;
-      if (obHit) {
+      // Fire OB alert only on a fresh entry into the zone (prev candle was outside), 1x per dir/day/instrument
+      const prevInsideOb = obHit && (prevB.l <= obHit.high && prevB.h >= obHit.low);
+      if (obHit && !prevInsideOb) {
         const tfTag = obHit.tf ? `${obHit.tf} ` : '';
         DeskAlerts.maybeNotifyLevel({
-          key: `OB_${instId}|${dayKey}|${tfTag}${obHit.dir}|${Math.round(obHit.low)}`,
+          key: `OB_${instId}|${dayKey}|${obHit.dir}`,
           instrumentId: instId,
-          tag: `ob-${tfTag}${obHit.dir}`,
+          tag: `ob-${obHit.dir}`,
           toast: true,
           title: `🧱 ${tfTag}${obHit.dir} OB Q${obHit.quality} · ${inst.label || instId}`,
           body: `Price ${fmtP(lastB.c)} inside ${tfTag}${obHit.dir} OB (${fmtP(obHit.low)}–${fmtP(obHit.high)})${frBox ? ` · RedBar ${fmtP(frBox.low)}–${fmtP(frBox.high)}` : ''}`,
@@ -6068,11 +6071,12 @@ const RangeEmaUI = {
       }
       if (frBox && frBox.high > frBox.low) {
         const H = frBox.high - frBox.low;
+        // Fire ±1x/±2x only on a fresh live cross (prevB was on the prior side), never hours later on tab switch
         const shelves = [
-          { tag: '+1x', px: frBox.high + H, hit: lastB.h >= frBox.high + H },
-          { tag: '+2x', px: frBox.high + 2 * H, hit: lastB.h >= frBox.high + 2 * H },
-          { tag: '-1x', px: frBox.low - H, hit: lastB.l <= frBox.low - H },
-          { tag: '-2x', px: frBox.low - 2 * H, hit: lastB.l <= frBox.low - 2 * H },
+          { tag: '+1x', px: frBox.high + H, hit: prevB.h < frBox.high + H && lastB.h >= frBox.high + H },
+          { tag: '+2x', px: frBox.high + 2 * H, hit: prevB.h < frBox.high + 2 * H && lastB.h >= frBox.high + 2 * H },
+          { tag: '-1x', px: frBox.low - H, hit: prevB.l > frBox.low - H && lastB.l <= frBox.low - H },
+          { tag: '-2x', px: frBox.low - 2 * H, hit: prevB.l > frBox.low - 2 * H && lastB.l <= frBox.low - 2 * H },
         ];
         for (const sh of shelves) {
           if (!sh.hit) continue;

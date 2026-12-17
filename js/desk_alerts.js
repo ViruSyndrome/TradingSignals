@@ -122,7 +122,8 @@ const DeskAlerts = {
     this._saveSent(map);
 
     if (evt.toast) this._toast(`${evt.title}: ${evt.body}`, 'info');
-    if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+    // Only pop an OS notification when the user is on another tab/window; active tab gets the subtle toast only.
+    if (typeof document !== 'undefined' && document.hidden && typeof Notification !== 'undefined' && Notification.permission === 'granted') {
       const opts = {
         body: evt.body,
         icon: new URL('icon-192.png', window.location.href).href,
