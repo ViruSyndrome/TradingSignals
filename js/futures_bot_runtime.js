@@ -446,7 +446,11 @@ async function resolveSwingOption({
   const optSeg = spec.optSeg || (inst === 'SENSEX' ? 'BSE_FNO' : 'NSE_FNO');
   const optType = side === 'LONG' ? 'CE' : 'PE';
   const baseStrike = side === 'LONG' ? Math.floor(spot / step) * step : Math.ceil(spot / step) * step;
-  const strike = strikeMode === 'itm' ? (side === 'LONG' ? baseStrike - step : baseStrike + step) : baseStrike;
+  const strike = strikeMode === 'itm'
+    ? (side === 'LONG' ? baseStrike - step : baseStrike + step)
+    : (strikeMode === 'otm1' || strikeMode === 'otm')
+      ? (side === 'LONG' ? baseStrike + step : baseStrike - step)
+      : baseStrike;
   if (!offline && dhan && isDhanConfigured()) {
     try {
       const optHelper = createDhanNiftyTrade({ client: dhan, instrumentId: inst, productType: 'MARGIN' });

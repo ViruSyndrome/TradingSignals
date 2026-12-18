@@ -812,6 +812,44 @@ async function scanOnce(dhan, botState) {
               if (ord.placed) {
                 posLive.liveOrderPlaced = true;
                 liveExecMsg = `\n✅ LIVE ${mLabel} BUY Placed: ${LOTS} lot (${LOTS * MULT} qty) | OrderID: ${ord.orderId || 'OK'}`;
+              } else if (ord.reason === 'INSUFFICIENT_FUNDS' && STRIKE_MODE !== 'otm1' && STRIKE_MODE !== 'otm') {
+                // Auto 1-step OTM fallback when ATM exceeds available balance
+                const otmSnap = await resolveSwingOption({
+                  dhan: activeDhan,
+                  instrumentId: SYM,
+                  side,
+                  spot: b.c,
+                  minDteDays: MIN_DTE_DAYS,
+                  maxDteDays: MAX_DTE_DAYS,
+                  strikeMode: 'otm1',
+                  offline: OFFLINE,
+                });
+                const ordOtm = otmSnap.live && otmSnap.securityId
+                  ? await executeOptionSwingOrder(activeDhan, {
+                      autoTrade: true,
+                      securityId: otmSnap.securityId,
+                      exchangeSegment: otmSnap.optSeg || OPT_SEG,
+                      txType: 'BUY',
+                      lots: LOTS,
+                      qtyPerLot: MULT,
+                      estPremium: otmSnap.premium,
+                      minRemainingRs: patPos ? 0 : PATRICK_RESERVE_RS,
+                      tag: SYM === 'SENSEX' ? `RNKSX_${mKey.slice(-1).toUpperCase()}` : `RENKO_${mKey.slice(-1).toUpperCase()}_ENT`,
+                    })
+                  : { skipped: true, reason: 'OTM1_UNAVAILABLE' };
+                if (ordOtm.placed) {
+                  posLive.optLabel = otmSnap.label;
+                  posLive.expiry = otmSnap.expiry || null;
+                  posLive.optSecurityId = otmSnap.securityId;
+                  posLive.optSeg = otmSnap.optSeg || OPT_SEG;
+                  posLive.optLive = otmSnap.live;
+                  posLive.entryOpt = otmSnap.premium;
+                  posLive.delta = otmSnap.delta;
+                  posLive.liveOrderPlaced = true;
+                  liveExecMsg = `\n✅ LIVE ${mLabel} BUY Placed (1-step OTM fallback: ${otmSnap.label} @ ₹${otmSnap.premium}) | OrderID: ${ordOtm.orderId || 'OK'}`;
+                } else {
+                  liveExecMsg = `\n⚠️ ${mLabel} Live Order Skipped (ATM ₹${ord.needed} & OTM1 ${ordOtm.reason}${ordOtm.needed ? ` ₹${ordOtm.needed}` : ''} > Avail ₹${ord.avail}) — tracking Paper`;
+                }
               } else {
                 liveExecMsg = `\n⚠️ ${mLabel} Live Order Skipped (${ord.reason}${ord.avail !== undefined ? `: Avail ₹${ord.avail}, Need ₹${ord.needed}${ord.minRemainingRs ? ` + ₹${ord.minRemainingRs} Patrick reserve` : ''}` : ''}) — tracking Paper`;
               }

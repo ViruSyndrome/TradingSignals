@@ -183,6 +183,9 @@ function createDhanNiftyTrade(opts = {}) {
     if (mode === 'itm') {
       // Deeper 1-step ITM override if explicitly requested
       want = side === 'LONG' ? want - strikeStep : want + strikeStep;
+    } else if (mode === 'otm1' || mode === 'otm') {
+      // 1-step OTM fallback when ATM exceeds available wallet balance
+      want = side === 'LONG' ? want + strikeStep : want - strikeStep;
     }
     let best = strikes[0];
     let bestDist = Math.abs(best - want);
