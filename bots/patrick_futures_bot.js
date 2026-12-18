@@ -24,14 +24,20 @@ const {
   isDhanConfigured,
 } = require('../js/futures_bot_runtime.js');
 
-const BOT_NAME = 'PATRICK_FUTURES';
-const STATE_PATH = path.join(__dirname, 'state_patrick_futures.json');
+const BOT_NAME = process.env.PATRICK_BOT_NAME || 'PATRICK_FUTURES';
+const STATE_PATH = process.env.PATRICK_STATE_FILE
+  ? path.resolve(__dirname, '..', process.env.PATRICK_STATE_FILE)
+  : path.join(__dirname, 'state_patrick_futures.json');
 const SYMBOLS = String(process.env.PATRICK_SYMBOLS || 'NIFTY')
   .split(',')
   .map((s) => s.trim().toUpperCase())
   .filter(Boolean);
 const TF = process.env.PATRICK_TF || '15m';
 const MODE = (process.env.PATRICK_MODE || 'ALL').toUpperCase(); // ALL | CONFIRMED_BREAKOUT
+const LOOKBACK = Number(process.env.PATRICK_LOOKBACK || 0);
+const TOUCHES = process.env.PATRICK_TOUCHES || '3+2';
+const IMP_MULT = process.env.PATRICK_IMP_MULT !== undefined ? Number(process.env.PATRICK_IMP_MULT) : 1.4;
+const TIGHT_ATR = process.env.PATRICK_TIGHT_ATR !== undefined ? Number(process.env.PATRICK_TIGHT_ATR) : 3.2;
 const VOL_FILTER = String(process.env.PATRICK_VOL_FILTER || 'false').toLowerCase() === 'true';
 const ATR_FILTER = String(process.env.PATRICK_ATR_FILTER || 'false').toLowerCase() === 'true';
 const LOTS = Math.max(1, Number(process.env.PATRICK_LOTS || 1));
@@ -257,6 +263,10 @@ async function scanOnce(dhan, botState) {
       const { events } = stepPatrickBar(bars, i, symState, {
         tf: TF,
         mode: MODE,
+        lookback: LOOKBACK > 0 ? LOOKBACK : undefined,
+        touches: TOUCHES,
+        impMult: IMP_MULT,
+        tightAtr: TIGHT_ATR,
         singleLotTrail,
         atrArr,
         volFilter: VOL_FILTER,

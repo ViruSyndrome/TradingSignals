@@ -78,8 +78,12 @@ function stepPatrickBar(bars, idx, state, opts = {}) {
   const mode = (opts.mode || 'ALL').toUpperCase(); // ALL | CONFIRMED_BREAKOUT | FAILED_RECLAIM | WIDE_FADE
   const singleLotTrail = Boolean(opts.singleLotTrail); // true when lots === 1 (cannot split 1/3)
   const atrArr = opts.atrArr || computeATR(bars, 14);
-  const lookback = tf === '15m' ? 18 : tf === '30m' ? 14 : 10;
-  const impLook = tf === '15m' ? 16 : 12;
+  const lookback = Number(opts.lookback) > 0 ? Number(opts.lookback) : (tf === '15m' ? 18 : tf === '30m' ? 14 : 10);
+  const impLook = Number(opts.impLook) > 0 ? Number(opts.impLook) : Math.min(tf === '15m' ? 16 : 12, lookback);
+  const touchesMode = String(opts.touches || '3+2');
+  const impMult = opts.impMult !== undefined ? Number(opts.impMult) : 1.4;
+  const tightAtr = opts.tightAtr !== undefined ? Number(opts.tightAtr) : 3.2;
+  const tightRatio = opts.tightRatio !== undefined ? Number(opts.tightRatio) : 0.0085;
 
   const events = [];
   if (idx < lookback + impLook + 5) return { state, events };
@@ -289,7 +293,11 @@ function stepPatrickBar(bars, idx, state, opts = {}) {
   const boxEnd = idx - 1;
   const box = analyzeBox(bars, boxStart, boxEnd, curAtr * 0.35);
   if (!box) return { state, events };
-  const valid3Touch = (box.topTouches >= 3 && box.botTouches >= 2) || (box.botTouches >= 3 && box.topTouches >= 2);
+  const valid3Touch = touchesMode === '2+2'
+    ? (box.topTouches >= 2 && box.botTouches >= 2)
+    : touchesMode === '2+1'
+      ? ((box.topTouches >= 2 && box.botTouches >= 1) || (box.botTouches >= 2 && box.topTouches >= 1))
+      : ((box.topTouches >= 3 && box.botTouches >= 2) || (box.botTouches >= 3 && box.topTouches >= 2));
   if (!valid3Touch) return { state, events };
 
   let impHi = -Infinity;
@@ -300,7 +308,7 @@ function stepPatrickBar(bars, idx, state, opts = {}) {
   }
   const priorImpSize = impHi - impLo;
   const boxRatio = box.height / b.c;
-  const isTight = box.height <= 3.2 * curAtr && boxRatio <= 0.0085 && priorImpSize >= box.height * 1.4;
+  const isTight = box.height <= tightAtr * curAtr && boxRatio <= tightRatio && priorImpSize >= box.height * impMult;
   const isWide = !isTight && box.height >= 2.8 * curAtr && boxRatio <= 0.022;
 
   if (mode === 'ALL' || mode === 'FAILED_RECLAIM' || (mode === 'WIDE_FADE' && isWide)) {
