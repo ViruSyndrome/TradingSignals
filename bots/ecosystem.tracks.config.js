@@ -194,6 +194,7 @@ module.exports = {
         AI_RENKO_ADX_FILTER: 'false',
         AI_RENKO_LOCK_TRIG_PCT: '0.0030',
         AI_RENKO_LOCK_FLOOR_PCT: '0.0011',
+        AI_RENKO_B_CAP_SL_PCT: '0.0050',
         AI_RENKO_C_TRIG_PCT: '0.0048',
         AI_RENKO_C_FLOOR_PCT: '0.0024',
         AI_RENKO_C_CAP_SL_PCT: '0.0075',
