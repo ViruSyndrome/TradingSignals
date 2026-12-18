@@ -78,6 +78,8 @@ const INTRABAR_POLL_MS = Math.max(5000, Number(process.env.AI_RENKO_INTRABAR_POL
 const ONCE = process.argv.includes('--once');
 const OFFLINE = process.argv.includes('--offline');
 const AUTO_TRADE = !OFFLINE && String(process.env.AI_RENKO_AUTO_TRADE || 'false').toLowerCase() === 'true';
+const LIVE_MODE = String(process.env.AI_RENKO_LIVE_MODE || 'modeC').trim() === 'modeB' ? 'modeB' : 'modeC';
+const LIVE_LABEL = LIVE_MODE === 'modeB' ? 'Mode B' : 'Mode C';
 const PATRICK_STATE_PATH = path.join(__dirname, 'state_patrick_futures.json');
 const EXIT_ON_OPPOSITE_REDBAR = String(process.env.AI_RENKO_EXIT_ON_REDBAR || 'false').toLowerCase() === 'true';
 const PAUSE_ON_PATRICK = String(process.env.AI_RENKO_PAUSE_ON_PATRICK || 'opposite').toLowerCase(); // 'opposite' | 'all' | 'none'
@@ -365,7 +367,7 @@ let lastFeedErrMsg = '';
 async function closeModeBookPosition(cfg, book, pos, exitPx, reason, activeDhan, isLatestBar) {
   pos.exitTs = pos.exitTs || Date.now();
   let execNote = '';
-  if (cfg.key === 'modeC' && AUTO_TRADE && pos.liveOrderPlaced && pos.optSecurityId) {
+  if (cfg.key === LIVE_MODE && AUTO_TRADE && pos.liveOrderPlaced && pos.optSecurityId) {
     try {
       const ord = await executeOptionSwingOrder(activeDhan, {
         autoTrade: true,
@@ -388,20 +390,20 @@ async function closeModeBookPosition(cfg, book, pos, exitPx, reason, activeDhan,
   book.pos = null;
 
   if (!OFFLINE || isLatestBar) {
-    const modeLabel = cfg.key === 'modeC' && AUTO_TRADE ? 'LIVE' : 'PAPER';
+    const modeLabel = cfg.key === LIVE_MODE && AUTO_TRADE ? 'LIVE' : 'PAPER';
     const msg =
       `📙 ${cfg.tag} (${modeLabel}) EXIT ${pos.side} ${SYM} ${TF} (${reason})\n` +
       `Index: ${pos.entryIdx.toFixed(2)} → ${exitPx.toFixed(2)} | Net: ${res.netIdx >= 0 ? '+' : ''}${res.netIdx.toFixed(1)} pts (₹${res.netFutRs})\n` +
       `Option (${pos.optLabel}): ₹${pos.entryOpt} → ₹${exitOptPx} | Net: ${res.netOpt >= 0 ? '+' : ''}${res.netOpt.toFixed(1)} pts (₹${res.netOptRs})\n` +
       `Stats: ${book.trades} tr | Fut WR ${wr}% (Net ₹${book.netRs}) | Opt WR ${optWr}% (Net ₹${book.optNetRs})${execNote}`;
-    if (!TG_MODE_C_ONLY || cfg.key === 'modeC') {
-      if (cfg.key === 'modeC' && !OFFLINE) {
+    if (!TG_MODE_C_ONLY || cfg.key === LIVE_MODE) {
+      if (cfg.key === LIVE_MODE && !OFFLINE) {
         const won = res.netOptRs >= 0;
         await notify({
           text: msg,
           card: {
             kind: won ? 'WIN' : 'LOSS',
-            title: `AI RENKO MODE C • ${SYM} ${TF}`,
+            title: `AI RENKO ${LIVE_LABEL.toUpperCase()} • ${SYM} ${TF}`,
             subtitle: `${pos.side} ${reason}`,
             execBadge: AUTO_TRADE ? 'LIVE OPTIONS' : 'PAPER',
             levels: [
@@ -466,7 +468,7 @@ function updateModeAtrTrail(th, pos, atrPx) {
 
 async function advanceModeProtections(cfg, pos, highPx, lowPx, atrPx, nowMs, tagPrefix) {
   const th = resolveModeThresholds(cfg, pos.entryIdx);
-  const canPing = !OFFLINE && (!TG_MODE_C_ONLY || cfg.key === 'modeC');
+  const canPing = !OFFLINE && (!TG_MODE_C_ONLY || cfg.key === LIVE_MODE);
   if (!pos.locked) {
     const triggered = pos.side === 'LONG' ? highPx >= pos.entryIdx + th.trig : lowPx <= pos.entryIdx - th.trig;
     if (triggered) {
@@ -509,8 +511,9 @@ let scanBusy = false;
  */
 async function checkModeCLiveIntrabar(activeDhan, botState) {
   if (intrabarBusy) return false;
-  const cfg = PROTECTED_MODES.find((m) => m.key === 'modeC');
-  const pos = botState.modeC?.pos;
+  const cfg = PROTECTED_MODES.find((m) => m.key === LIVE_MODE);
+  const liveBook = botState[LIVE_MODE];
+  const pos = liveBook?.pos;
   if (OFFLINE || !cfg || !pos || !activeDhan || !isDhanConfigured()) return false;
 
   const clk = getIstClock();
@@ -518,7 +521,7 @@ async function checkModeCLiveIntrabar(activeDhan, botState) {
 
   intrabarBusy = true;
   try {
-    if (!botState.modeC?.pos) return false;
+    if (!liveBook?.pos) return false;
     const spot = await getSpotLtp(activeDhan, SYM);
     if (!(spot > 0)) return false;
     const th = resolveModeThresholds(cfg, pos.entryIdx);
@@ -544,7 +547,7 @@ async function checkModeCLiveIntrabar(activeDhan, botState) {
 
     if (exitPx !== null) {
       pos.exitTs = Date.now();
-      await closeModeBookPosition(cfg, botState.modeC, pos, exitPx, reason, activeDhan, true);
+      await closeModeBookPosition(cfg, liveBook, pos, exitPx, reason, activeDhan, true);
       return true;
     }
 
@@ -777,60 +780,65 @@ async function scanOnce(dhan, botState) {
         botState.modeA.pos = { ...newPosBase };
         enteredModes.push('Mode A (Paper)');
       }
-      if (!botState.modeB.pos) {
-        botState.modeB.pos = { ...newPosBase };
-        enteredModes.push('Mode B (Paper)');
-      }
-      if (!botState.modeC.pos) {
+      for (const mKey of ['modeB', 'modeC']) {
+        const mLabel = mKey === 'modeB' ? 'Mode B' : 'Mode C';
+        if (botState[mKey].pos) continue;
+        if (mKey !== LIVE_MODE) {
+          botState[mKey].pos = { ...newPosBase };
+          enteredModes.push(`${mLabel} (Paper)`);
+          continue;
+        }
         const pauseDueToPat = patPos && (
           PAUSE_ON_PATRICK === 'all' ||
           (PAUSE_ON_PATRICK === 'opposite' && patPos.side !== side)
         );
         if (pauseDueToPat) {
-          liveExecMsg = `\n⏸️ Mode C PAUSED: Patrick active ${patPos.side} takes priority (filter=${PAUSE_ON_PATRICK})`;
+          liveExecMsg = `\n⏸️ ${mLabel} PAUSED: Patrick active ${patPos.side} takes priority (filter=${PAUSE_ON_PATRICK})`;
         } else {
-          const posC = { ...newPosBase };
+          const posLive = { ...newPosBase };
           if (AUTO_TRADE && optSnap.live && optSnap.securityId) {
             try {
               const ord = await executeOptionSwingOrder(activeDhan, {
                 autoTrade: true,
                 securityId: optSnap.securityId,
-                exchangeSegment: posC.optSeg,
+                exchangeSegment: posLive.optSeg,
                 txType: 'BUY',
                 lots: LOTS,
                 qtyPerLot: MULT,
                 estPremium: optSnap.premium,
                 minRemainingRs: patPos ? 0 : PATRICK_RESERVE_RS,
-                tag: SYM === 'SENSEX' ? 'RNKSX_C' : 'RENKO_C_ENT',
+                tag: SYM === 'SENSEX' ? `RNKSX_${mKey.slice(-1).toUpperCase()}` : `RENKO_${mKey.slice(-1).toUpperCase()}_ENT`,
               });
               if (ord.placed) {
-                posC.liveOrderPlaced = true;
-                liveExecMsg = `\n✅ LIVE Mode C BUY Placed: ${LOTS} lot (${LOTS * MULT} qty) | OrderID: ${ord.orderId || 'OK'}`;
+                posLive.liveOrderPlaced = true;
+                liveExecMsg = `\n✅ LIVE ${mLabel} BUY Placed: ${LOTS} lot (${LOTS * MULT} qty) | OrderID: ${ord.orderId || 'OK'}`;
               } else {
-                liveExecMsg = `\n⚠️ Mode C Live Order Skipped (${ord.reason}${ord.avail !== undefined ? `: Avail ₹${ord.avail}, Need ₹${ord.needed}${ord.minRemainingRs ? ` + ₹${ord.minRemainingRs} Patrick reserve` : ''}` : ''}) — tracking Paper`;
+                liveExecMsg = `\n⚠️ ${mLabel} Live Order Skipped (${ord.reason}${ord.avail !== undefined ? `: Avail ₹${ord.avail}, Need ₹${ord.needed}${ord.minRemainingRs ? ` + ₹${ord.minRemainingRs} Patrick reserve` : ''}` : ''}) — tracking Paper`;
               }
             } catch (e) {
-              liveExecMsg = `\n❌ Mode C Live BUY Error: ${e.message}`;
+              liveExecMsg = `\n❌ ${mLabel} Live BUY Error: ${e.message}`;
             }
           }
-          // Only keep paper Mode C active when auto-trade isn't blocked by priority cash reserve
-          if (!AUTO_TRADE || posC.liveOrderPlaced || !liveExecMsg.includes('RESERVED_FOR_PRIORITY')) {
-            botState.modeC.pos = posC;
-            enteredModes.push(`Mode C (${posC.liveOrderPlaced ? 'LIVE OPTIONS' : 'Paper'})`);
+          // Only keep paper live-target book active when auto-trade isn't blocked by priority cash reserve
+          if (!AUTO_TRADE || posLive.liveOrderPlaced || !liveExecMsg.includes('RESERVED_FOR_PRIORITY')) {
+            botState[mKey].pos = posLive;
+            enteredModes.push(`${mLabel} (${posLive.liveOrderPlaced ? 'LIVE OPTIONS' : 'Paper'})`);
           }
         }
       }
 
-      const modeCRelevant = enteredModes.some((m) => m.startsWith('Mode C')) || Boolean(liveExecMsg);
-      if (enteredModes.length > 0 && (!OFFLINE || isLatestBar) && (!TG_MODE_C_ONLY || modeCRelevant)) {
-        const tagExec = botState.modeC.pos?.liveOrderPlaced ? 'LIVE OPTIONS' : 'PAPER';
-        const thC = resolveModeThresholds(PROTECTED_MODES[1], b.c);
+      const liveModeRelevant = enteredModes.some((m) => m.startsWith(LIVE_LABEL)) || Boolean(liveExecMsg);
+      if (enteredModes.length > 0 && (!OFFLINE || isLatestBar) && (!TG_MODE_C_ONLY || liveModeRelevant)) {
+        const tagExec = botState[LIVE_MODE].pos?.liveOrderPlaced ? 'LIVE OPTIONS' : 'PAPER';
+        const cfgLive = PROTECTED_MODES.find((m) => m.key === LIVE_MODE) || PROTECTED_MODES[1];
+        const thLive = resolveModeThresholds(cfgLive, b.c);
         const brickLabel = BRICK_PCT > 0 ? `${(BRICK_PCT * 100).toFixed(2)}% (~${sig.brickSize.toFixed(1)})` : `${BRICK_SIZE}`;
-        const capSl = side === 'LONG' ? b.c - thC.capSl : b.c + thC.capSl;
-        const trigPx = side === 'LONG' ? b.c + thC.trig : b.c - thC.trig;
+        const slDesc = thLive.capSl > 0
+          ? `${(side === 'LONG' ? b.c - thLive.capSl : b.c + thLive.capSl).toFixed(2)} (-${thLive.capSl}p)`
+          : `${sig.supertrend.toFixed(2)} (ST Flip)`;
         const enterMsg =
           `🟢 ENTER (${tagExec}) [AI Renko ST Brick=${brickLabel}] ${SYM} ${TF} ${side}\n` +
-          `Index Entry: ${b.c.toFixed(2)} | Mode C Cap SL: ${capSl.toFixed(2)} (-${thC.capSl}p) | Bar: ${barIso}\n` +
+          `Index Entry: ${b.c.toFixed(2)} | ${LIVE_LABEL} SL: ${slDesc} | Bar: ${barIso}\n` +
           `Dhan Option (${optSnap.live ? 'LIVE QUOTE' : 'EST'}): BUY ${optSnap.label} @ ₹${optSnap.premium} (Δ ${optSnap.delta})\n` +
           `Active Books: ${enteredModes.join(' & ')}${liveExecMsg}`;
         await notify(OFFLINE ? enterMsg : {
@@ -871,7 +879,7 @@ async function main() {
   const botState = OFFLINE ? makeDefaultBotState() : loadJsonState(STATE_PATH, makeDefaultBotState);
   if (!botState.modeC) botState.modeC = makeEmptyBook(OPT_CAPITAL_RS);
 
-  const execBadge = OFFLINE ? 'OFFLINE REPLAY' : (AUTO_TRADE ? 'LIVE OPTIONS (MODE C)' : 'PAPER LIVE');
+  const execBadge = OFFLINE ? 'OFFLINE REPLAY' : (AUTO_TRADE ? `LIVE OPTIONS (${LIVE_LABEL.toUpperCase()})` : 'PAPER LIVE');
   const brickDesc = BRICK_PCT > 0 ? `${(BRICK_PCT * 100).toFixed(2)}%` : `${BRICK_SIZE}`;
   const modeCDesc = MODE_C_CAP_SL_PCT > 0
     ? `+${(MODE_C_TRIGGER_PCT * 100).toFixed(2)}% -> +${(MODE_C_LOCK_PCT * 100).toFixed(2)}%, ${MODE_C_THETA_HRS}h -> +${(MODE_C_THETA_FLOOR_PCT * 100).toFixed(2)}%, ATR ${MODE_C_ATR_MULT}x @ +${(MODE_C_ATR_TRIG_PCT * 100).toFixed(2)}%, Cap -${(MODE_C_CAP_SL_PCT * 100).toFixed(2)}%, S3 >=+${(MODE_C_STAGE3_TRIG_PCT * 100).toFixed(1)}%/-${(MODE_C_STAGE3_GIVE_PCT * 100).toFixed(1)}%`
@@ -889,7 +897,7 @@ async function main() {
       await notify(
         `🤖 AI Renko Supertrend™ Bot STARTED (${execBadge})\n` +
         `Symbol: ${SYM} ${TF} | Brick=${brickDesc} | Lots=${LOTS} (${LOTS * MULT} qty · ${MIN_DTE_DAYS}-${MAX_DTE_DAYS} DTE ${STRIKE_MODE.toUpperCase()})\n` +
-        `Mode C LIVE (${modeCDesc}) + Mode A & B Paper tracking`
+        `${LIVE_LABEL} ${AUTO_TRADE ? 'LIVE' : 'PAPER'} (${LIVE_MODE === 'modeC' ? modeCDesc : `+${MODE_B_TRIGGER_PTS}p -> +${MODE_B_LOCK_PTS}p, ST Flip`})`
       );
     }
   }
