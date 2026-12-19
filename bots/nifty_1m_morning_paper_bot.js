@@ -19,6 +19,7 @@ require('dotenv').config();
 const path = require('path');
 const RedBarTrend = require('../archive/nov6-close/js/redbar_trend.js');
 const { ema } = require('../js/range_ema_engine.js');
+const { calcATR } = require('../js/ai_renko_supertrend.js');
 const {
   createNotifier,
   loadJsonState,
@@ -47,11 +48,13 @@ const ONCE = process.argv.includes('--once');
 const OFFLINE = process.argv.includes('--offline');
 
 const BOOKS = [
-  { key: 'book5p', label: 'Morn +5p (1/d)', lockPts: 5, endMins: MORNING_END_MINS, maxTr: 1 },
-  { key: 'book10p', label: 'Morn +10p (1/d)', lockPts: 10, endMins: MORNING_END_MINS, maxTr: 1 },
-  { key: 'book15p', label: 'Morn +15p (1/d)', lockPts: 15, endMins: MORNING_END_MINS, maxTr: 1 },
-  { key: 'full5p_3d', label: 'Full +5p (3/d)', lockPts: 5, endMins: FULLDAY_END_MINS, maxTr: 3 },
-  { key: 'full10p_3d', label: 'Full +10p (3/d)', lockPts: 10, endMins: FULLDAY_END_MINS, maxTr: 3 },
+  { key: 'book5p', label: 'Morn +5p (1/d)', lockPts: 5, endMins: MORNING_END_MINS, maxTr: 1, slMode: 'wick', atrFloorMult: 0, hardCap: 0 },
+  { key: 'book10p', label: 'Morn +10p (1/d)', lockPts: 10, endMins: MORNING_END_MINS, maxTr: 1, slMode: 'wick', atrFloorMult: 0, hardCap: 0 },
+  { key: 'book15p', label: 'Morn +15p (1/d)', lockPts: 15, endMins: MORNING_END_MINS, maxTr: 1, slMode: 'wick', atrFloorMult: 0, hardCap: 0 },
+  { key: 'full5p_3d', label: 'Full +5p (3/d)', lockPts: 5, endMins: FULLDAY_END_MINS, maxTr: 3, slMode: 'wick', atrFloorMult: 0, hardCap: 0 },
+  { key: 'full10p_3d', label: 'Full +10p (3/d)', lockPts: 10, endMins: FULLDAY_END_MINS, maxTr: 3, slMode: 'wick', atrFloorMult: 0, hardCap: 0 },
+  { key: 'full6p_atr_wick', label: 'Full +6p · 0.55xATR (3/d)', lockPts: 6, endMins: FULLDAY_END_MINS, maxTr: 3, slMode: 'wick', atrFloorMult: 0.55, hardCap: 0 },
+  { key: 'full6p_atr_c5m', label: 'Full +6p · 0.6xATR C5m (3/d)', lockPts: 6, endMins: FULLDAY_END_MINS, maxTr: 3, slMode: 'close5m', atrFloorMult: 0.60, hardCap: 80 },
 ];
 
 const rawNotify = createNotifier(BOT_NAME);
@@ -185,7 +188,9 @@ async function scanOnce(dhan, st) {
       if (!(ltp > 0)) continue;
       if ((p.side === 'LONG' && ltp >= p.tp2Idx) || (p.side === 'SHORT' && ltp <= p.tp2Idx)) {
         await closeBookPos(dhan, st, c, p.tp2Idx, 'TP_2X_LTP');
-      } else if ((p.side === 'LONG' && ltp <= p.slIdx) || (p.side === 'SHORT' && ltp >= p.slIdx)) {
+      } else if (c.hardCap > 0 && ((p.side === 'LONG' && ltp <= p.entryIdx - c.hardCap) || (p.side === 'SHORT' && ltp >= p.entryIdx + c.hardCap))) {
+        await closeBookPos(dhan, st, c, p.side === 'LONG' ? p.entryIdx - c.hardCap : p.entryIdx + c.hardCap, 'HARD_CAP_SL_LTP');
+      } else if ((c.slMode !== 'close5m' || p.locked) && ((p.side === 'LONG' && ltp <= p.slIdx) || (p.side === 'SHORT' && ltp >= p.slIdx))) {
         await closeBookPos(dhan, st, c, p.slIdx, p.locked ? `LOCK_${c.lockPts}P_LTP` : 'WICK_SL_LTP');
       } else if (!p.locked && ((p.side === 'LONG' && ltp >= p.tp1Idx) || (p.side === 'SHORT' && ltp <= p.tp1Idx))) {
         p.locked = true;
@@ -202,6 +207,8 @@ async function scanOnce(dhan, st) {
   if (bars5.length < 5 || bars1.length < 35) return;
 
   const ema30 = ema(bars1.map((b) => b.c), 30);
+  const atr5Arr = calcATR(bars5.map((b) => ({ high: b.h, low: b.l, close: b.c })), 14);
+  const latestAtr5 = atr5Arr[atr5Arr.length - 1] || 0;
   const fr = RedBarTrend.firstRedBarOfSession(bars5, clk.dateStr, {
     dayMode: 'ist',
     barMs: 300000,
@@ -223,7 +230,8 @@ async function scanOnce(dhan, st) {
     st.lastProcessed1mTs = b.t;
     if (b.t < frEndTs) continue;
 
-    // Manage open positions across all 5 books
+    // Manage open positions across all books
+    const is5mCloseBar = (b.t + 60000) % 300000 === 0;
     for (const c of BOOKS) {
       const p = st.books[c.key].pos;
       if (!p) continue;
@@ -231,7 +239,16 @@ async function scanOnce(dhan, st) {
         await closeBookPos(dhan, st, c, p.tp2Idx, 'TP_2X');
         continue;
       }
-      if ((p.side === 'LONG' && b.l <= p.slIdx) || (p.side === 'SHORT' && b.h >= p.slIdx)) {
+      if (c.hardCap > 0 && ((p.side === 'LONG' && b.l <= p.entryIdx - c.hardCap) || (p.side === 'SHORT' && b.h >= p.entryIdx + c.hardCap))) {
+        await closeBookPos(dhan, st, c, p.side === 'LONG' ? p.entryIdx - c.hardCap : p.entryIdx + c.hardCap, 'HARD_CAP_SL');
+        continue;
+      }
+      if (c.slMode === 'close5m' && !p.locked) {
+        if (is5mCloseBar && ((p.side === 'LONG' && b.c <= p.slIdx) || (p.side === 'SHORT' && b.c >= p.slIdx))) {
+          await closeBookPos(dhan, st, c, b.c, 'CLOSE5M_SL');
+          continue;
+        }
+      } else if ((p.side === 'LONG' && b.l <= p.slIdx) || (p.side === 'SHORT' && b.h >= p.slIdx)) {
         await closeBookPos(dhan, st, c, p.slIdx, p.locked ? `LOCK_${c.lockPts}P` : 'WICK_SL');
         continue;
       }
@@ -257,7 +274,8 @@ async function scanOnce(dhan, st) {
           return !bk.pos && bk.dayTrades < c.maxTr && clk.mins < c.endMins - 15;
         });
         if (eligible.length > 0) {
-          const slIdx = +(side === 'LONG' ? prev.l - SL_BUFFER_PTS : prev.h + SL_BUFFER_PTS).toFixed(2);
+          const rawSlDist = side === 'LONG' ? b.c - (prev.l - SL_BUFFER_PTS) : (prev.h + SL_BUFFER_PTS) - b.c;
+          const baseSlIdx = +(side === 'LONG' ? prev.l - SL_BUFFER_PTS : prev.h + SL_BUFFER_PTS).toFixed(2);
           const tp1Idx = +(side === 'LONG' ? b.c + H : b.c - H).toFixed(2);
           const tp2Idx = +(side === 'LONG' ? b.c + 2 * H : b.c - 2 * H).toFixed(2);
 
@@ -275,6 +293,10 @@ async function scanOnce(dhan, st) {
 
           for (const c of eligible) {
             const bk = st.books[c.key];
+            const slDist = (c.atrFloorMult > 0 && latestAtr5 > 0)
+              ? Math.max(rawSlDist, c.atrFloorMult * latestAtr5)
+              : rawSlDist;
+            const slIdx = +(side === 'LONG' ? b.c - slDist : b.c + slDist).toFixed(2);
             bk.pos = {
               day: clk.dateStr,
               side,
@@ -285,7 +307,7 @@ async function scanOnce(dhan, st) {
               locked: false,
               optLabel: optSnap?.label || null,
               optSecurityId: optSnap?.securityId || null,
-              entryOpt: optSnap?.ltp || 0,
+              entryOpt: optSnap?.premium || optSnap?.ltp || 0,
               delta: optSnap?.delta || 0.5,
             };
             bk.dayTrades += 1;
@@ -293,9 +315,9 @@ async function scanOnce(dhan, st) {
 
           await notify(
             `🟢 [ENTER ${eligible.map((c) => c.label).join(' · ')}] NIFTY 1m ${side} (EMA30 ✅)\n` +
-            `Entry: ${b.c.toFixed(1)} | WICK SL: ${slIdx.toFixed(1)} (Prev 1m ±${SL_BUFFER_PTS}p)\n` +
+            `Entry: ${b.c.toFixed(1)} | WICK SL: ${baseSlIdx.toFixed(1)} (Prev 1m ±${SL_BUFFER_PTS}p${latestAtr5 > 0 ? ` · 5m ATR ${latestAtr5.toFixed(1)}p` : ''})\n` +
             `Targets: +1× ${tp1Idx.toFixed(1)} · +2× ${tp2Idx.toFixed(1)}\n` +
-            `${optSnap ? `Opt: ${optSnap.label} @ ₹${optSnap.ltp} (1 lot = 65)` : 'Opt: Index tracking'}`
+            `${optSnap ? `Opt: ${optSnap.label} @ ₹${optSnap.premium || optSnap.ltp || 0} (1 lot = 65)` : 'Opt: Index tracking'}`
           );
         }
       }
