@@ -39,3 +39,5 @@ bots/state_*.json
 telegram_boot_ping.json
 listings_seen.json
 local_reports/
+
+local_reports/
