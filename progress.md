@@ -1,5 +1,13 @@
 # Trading Signals Progress & Strategy Document
 
+## Pre-Live Bot Promotion Rule (Mandatory — Dec 21, 2026)
+Before enabling `AUTO_TRADE=true` on any bot or mode, verify:
+1. **Zero Cross-Bot Interference:** `manual-redbar-manager` / `manual-binance-manager` ignore the bot's state & book (`modeA`/`modeB`/`modeC`/`pos`/`optPos`), and paper bots cannot pause live bots.
+2. **Same-Bar Order Mutex & Error Isolation:** Persist `lastLiveEntryBarTs` before/at live order placement and wrap `notify()` in `try/catch` so no formatting error can stall `lastProcessedTs` or cause duplicate orders.
+3. **Full Live-Path Verification:** Run `node scripts/test_futures_bots.js`, check all live/notify branches, verify `/v2/fundlimit` & token `exp`, and inspect `pm2 logs` + `/v2/orders` after the first live signal.
+
+---
+
 ## 2026 Red Bar Futures Desk Overhaul (ACTIVE ARCHITECTURE ✅)
 
 TrendRunner has transitioned from a multi-coin spot scoreboard into a dedicated **Red Bar Futures Desk** (`CONFIG.ui.redBarOnly = true`) for **BTC** (`02:30–03:30 IST` mark window), **XAU / Gold** (`01:30–02:30 IST`), and **NIFTY** (`15:15–15:45 IST` institutional close).

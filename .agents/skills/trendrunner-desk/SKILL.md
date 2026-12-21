@@ -71,6 +71,21 @@ TrendRunner tracks **5 markets** (`js/config.js`, `index.html`):
    - Tokens expire every 24h (`exp` JWT claim).
    - Always update **both** local `c:\Users\Vinod\Desktop\Trading\.env` AND Oracle VM `/home/ubuntu/Trading/.env` (preserving all other 32 env vars on VM!), then restart `trendrunner patrick-nifty-paper ai-renko-nifty-paper redbar-trade1-live ai-renko-sensex-live` and verify with `getFundLimits()`.
 
+### C. Pre-Live Bot Promotion Checklist (MANDATORY Before Enabling `AUTO_TRADE=true` on Any Bot)
+Never flip a bot or new strategy mode to live execution without completing **all 5** checks:
+1. **Cross-Bot Interference Audit:**
+   - Verify `manual-redbar-manager` (`BOT_STATE_FILES` & `getBotOwnedSecurityIds()` in `bots/manual_redbar_manager_bot.js`) and `manual-binance-manager` (`closeBotSlice`) explicitly recognize and **ignore** the promoted bot's active book/mode (`modeA`, `modeB`, `modeC`, `pos`, `optPos`, `bySymbol`).
+   - Ensure paper-only bots cannot pause/block live bots (e.g. `AI_RENKO_PAUSE_ON_PATRICK: 'none'` when Patrick is paper).
+2. **Same-Bar Idempotency & Error Isolation:**
+   - Persist a same-bar live-entry mutex (e.g. `botState.lastLiveEntryBarTs = b.t` saved immediately to disk) so a bot can **never** place 2+ live orders on the same candle even if an error or restart occurs.
+   - Wrap all post-order `notify()` / Telegram card rendering in `try/catch` so formatting errors can **never** abort `scanOnce` before `lastProcessedTs` advances.
+3. **Exercise Every Live & Notification Code Path:**
+   - When changing `LIVE_MODE`, strike selection, or Telegram cards, run syntax checks + `node scripts/test_futures_bots.js` AND verify no undefined variables or mismatched return shapes exist in live-only branches (`enter`, `exit`, `intrabar`, `notify` card).
+4. **Live Capital, Margin & Token Verification:**
+   - Check `/v2/fundlimit` (`premium × qty × 1.03 <= availabelBalance`, plus any OTM fallback) and verify the Dhan token `exp` covers the full session.
+5. **Post-Deploy Live Watch:**
+   - Inspect `pm2 logs <app> --lines 20 --nostream` (both out and error logs) right after restart AND verify `/v2/orders` + `/v2/positions` after the first live signal.
+
 ---
 
 ## 4. Standard Deploy & Verification Workflow
