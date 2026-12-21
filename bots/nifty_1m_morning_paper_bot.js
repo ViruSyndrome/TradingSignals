@@ -110,17 +110,18 @@ async function closeBookPos(dhan, st, bookCfg, exitIdx, reason) {
   let optNetRs = 0;
   if (pos.optSecurityId && pos.entryOpt > 0) {
     try {
-      const optRes = await fetchOptionLiveOrEstExit({
+      const optExitPx = await fetchOptionLiveOrEstExit({
         dhan,
-        optSecurityId: pos.optSecurityId,
-        optSeg: 'NSE_FNO',
+        securityId: pos.optSecurityId,
+        exchangeSegment: 'NSE_FNO',
+        live: true,
         entryOpt: pos.entryOpt,
         entryIdx: pos.entryIdx,
         exitIdx,
         side: pos.side,
         delta: pos.delta || 0.5,
       });
-      exitOpt = optRes.exitOpt;
+      exitOpt = Number(optExitPx) > 0 ? Number(optExitPx) : (pos.entryOpt || 0);
       optNetRs = Math.round((exitOpt - pos.entryOpt) * LOT_QTY * LOTS - OPT_FEE_RS_PER_LOT * LOTS);
     } catch (_) {}
   }
