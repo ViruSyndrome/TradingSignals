@@ -363,6 +363,7 @@ const PROTECTED_MODES = [
 
 let lastFeedErrAt = 0;
 let lastFeedErrMsg = '';
+let latestChartBars = [];
 
 async function closeModeBookPosition(cfg, book, pos, exitPx, reason, activeDhan, isLatestBar) {
   pos.exitTs = pos.exitTs || Date.now();
@@ -399,26 +400,36 @@ async function closeModeBookPosition(cfg, book, pos, exitPx, reason, activeDhan,
     if (!TG_MODE_C_ONLY || cfg.key === LIVE_MODE) {
       if (cfg.key === LIVE_MODE && !OFFLINE) {
         const won = res.netOptRs >= 0;
-        await notify({
-          text: msg,
-          card: {
-            kind: won ? 'WIN' : 'LOSS',
-            title: `AI RENKO ${LIVE_LABEL.toUpperCase()} • ${SYM} ${TF}`,
-            subtitle: `${pos.side} ${reason}`,
-            execBadge: AUTO_TRADE ? 'LIVE OPTIONS' : 'PAPER',
-            levels: [
-              { price: pos.entryIdx, label: `ENTRY ${pos.entryIdx.toFixed(1)}`, color: '#94a3b8', dash: '3 3' },
-              { price: exitPx, label: `EXIT ${exitPx.toFixed(1)}`, color: won ? '#22c55e' : '#ef4444' },
-            ],
-            metrics: [
-              { label: 'Option Contract', value: pos.optLabel, sub: `${LOTS} lot (${LOTS * MULT})` },
-              { label: 'Option Exit', value: `₹${pos.entryOpt} → ₹${exitOptPx}`, sub: `${res.netOpt >= 0 ? '+' : ''}${res.netOpt.toFixed(1)} pts`, color: won ? '#22c55e' : '#f43f5e' },
-              { label: 'Trade Net P&L', value: `${res.netOptRs >= 0 ? '+' : ''}₹${res.netOptRs}`, sub: `${res.netIdx >= 0 ? '+' : ''}${res.netIdx.toFixed(1)} idx pts`, color: won ? '#22c55e' : '#f43f5e' },
-              { label: 'Scoreboard (Opt)', value: `${book.optTrades} tr • ${optWr}% WR`, sub: `Net ₹${book.optNetRs}` },
-            ],
-            footer: `Mode C (+${MODE_C_TRIGGER_PTS}p -> +${MODE_C_LOCK_PTS}p, ${MODE_C_THETA_HRS}h -> +${MODE_C_THETA_FLOOR_PTS}p, ATR ${MODE_C_ATR_MULT}x @ +${MODE_C_ATR_TRIG_PTS}p, Cap -${MODE_C_CAP_SL_PTS}p, S3 +${MODE_C_STAGE3_TRIG_PTS}p/-${MODE_C_STAGE3_GIVE_PTS}p)`,
-          },
-        });
+        const thExit = resolveModeThresholds(cfg, pos.entryIdx);
+        const exitFooter = cfg.key === 'modeB'
+          ? `Mode B (+${thExit.trig}p -> +${thExit.floor}p${Number.isFinite(thExit.capSl) ? `, Cap -${thExit.capSl}p` : ''}, ST Flip)`
+          : `Mode C (+${MODE_C_TRIGGER_PTS}p -> +${MODE_C_LOCK_PTS}p, ${MODE_C_THETA_HRS}h -> +${MODE_C_THETA_FLOOR_PTS}p, ATR ${MODE_C_ATR_MULT}x @ +${MODE_C_ATR_TRIG_PTS}p, Cap -${MODE_C_CAP_SL_PTS}p, S3 +${MODE_C_STAGE3_TRIG_PTS}p/-${MODE_C_STAGE3_GIVE_PTS}p)`;
+        try {
+          await notify({
+            text: msg,
+            card: {
+              kind: won ? 'WIN' : 'LOSS',
+              title: `AI RENKO ${LIVE_LABEL.toUpperCase()} • ${SYM} ${TF}`,
+              subtitle: `${pos.side} ${reason}`,
+              execBadge: AUTO_TRADE ? 'LIVE OPTIONS' : 'PAPER',
+              ts: pos.exitTs,
+              bars: latestChartBars,
+              levels: [
+                { price: pos.entryIdx, label: `ENTRY ${pos.entryIdx.toFixed(1)}`, color: '#94a3b8', dash: '3 3' },
+                { price: exitPx, label: `EXIT ${exitPx.toFixed(1)}`, color: won ? '#22c55e' : '#ef4444' },
+              ],
+              metrics: [
+                { label: 'Option Contract', value: pos.optLabel, sub: `${LOTS} lot (${LOTS * MULT})` },
+                { label: 'Option Exit', value: `₹${pos.entryOpt} → ₹${exitOptPx}`, sub: `${res.netOpt >= 0 ? '+' : ''}${res.netOpt.toFixed(1)} pts`, color: won ? '#22c55e' : '#f43f5e' },
+                { label: 'Trade Net P&L', value: `${res.netOptRs >= 0 ? '+' : ''}₹${res.netOptRs}`, sub: `${res.netIdx >= 0 ? '+' : ''}${res.netIdx.toFixed(1)} idx pts`, color: won ? '#22c55e' : '#f43f5e' },
+                { label: 'Scoreboard (Opt)', value: `${book.optTrades} tr • ${optWr}% WR`, sub: `Net ₹${book.optNetRs}` },
+              ],
+              footer: exitFooter,
+            },
+          });
+        } catch (e) {
+          console.error(`[${BOT_NAME}] Exit notify error:`, e.message);
+        }
       } else {
         await notify(msg);
       }
@@ -658,6 +669,7 @@ async function scanOnce(dhan, botState) {
     console.warn(`[${BOT_NAME}] Waiting for >= 50 bars (${SYM} ${TF}, got ${bars.length})`);
     return;
   }
+  latestChartBars = bars.slice(-48);
 
   const candles = bars.map((b) => ({
     time: b.t,
