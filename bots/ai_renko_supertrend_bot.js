@@ -871,37 +871,45 @@ async function scanOnce(dhan, botState) {
         const cfgLive = PROTECTED_MODES.find((m) => m.key === LIVE_MODE) || PROTECTED_MODES[1];
         const thLive = resolveModeThresholds(cfgLive, b.c);
         const brickLabel = BRICK_PCT > 0 ? `${(BRICK_PCT * 100).toFixed(2)}% (~${sig.brickSize.toFixed(1)})` : `${BRICK_SIZE}`;
+        const capSl = thLive.capSl > 0
+          ? (side === 'LONG' ? b.c - thLive.capSl : b.c + thLive.capSl)
+          : sig.supertrend;
+        const trigPx = side === 'LONG' ? b.c + thLive.trig : b.c - thLive.trig;
         const slDesc = thLive.capSl > 0
-          ? `${(side === 'LONG' ? b.c - thLive.capSl : b.c + thLive.capSl).toFixed(2)} (-${thLive.capSl}p)`
+          ? `${capSl.toFixed(2)} (-${thLive.capSl}p)`
           : `${sig.supertrend.toFixed(2)} (ST Flip)`;
         const enterMsg =
           `🟢 ENTER (${tagExec}) [AI Renko ST Brick=${brickLabel}] ${SYM} ${TF} ${side}\n` +
           `Index Entry: ${b.c.toFixed(2)} | ${LIVE_LABEL} SL: ${slDesc} | Bar: ${barIso}\n` +
           `Dhan Option (${optSnap.live ? 'LIVE QUOTE' : 'EST'}): BUY ${optSnap.label} @ ₹${optSnap.premium} (Δ ${optSnap.delta})\n` +
           `Active Books: ${enteredModes.join(' & ')}${liveExecMsg}`;
-        await notify(OFFLINE ? enterMsg : {
-          text: enterMsg,
-          card: {
-            kind: side === 'LONG' ? 'ENTER_LONG' : 'ENTER_SHORT',
-            title: `AI RENKO MODE C • ${SYM} ${TF}`,
-            subtitle: `Brick ${brickLabel} • ST ${sig.supertrend.toFixed(2)}`,
-            execBadge: tagExec,
-            ts: b.t,
-            bars: bars.slice(Math.max(0, i - 47), i + 1),
-            levels: [
-              { price: b.c, label: `ENTRY ${b.c.toFixed(1)}`, color: '#38bdf8' },
-              { price: capSl, label: `CAP SL ${capSl.toFixed(1)}`, color: '#ef4444' },
-              { price: trigPx, label: `LOCK +${thC.trig.toFixed(0)}p`, color: '#f59e0b', dash: '3 3' },
-            ],
-            metrics: [
-              { label: 'Dhan Option', value: optSnap.label, sub: `${LOTS} lot (${LOTS * MULT} qty)` },
-              { label: 'Option Entry', value: `₹${optSnap.premium}`, sub: `Delta ${optSnap.delta} (${optSnap.live ? 'LIVE' : 'EST'})` },
-              { label: 'Index Levels', value: `${b.c.toFixed(1)} → Cap ${capSl.toFixed(1)}`, sub: `+${thC.trig}p -> +${thC.floor}p Lock` },
-              { label: 'Active Status', value: tagExec, sub: patPos ? `Patrick ${patPos.side} Active` : `Reserve ₹${PATRICK_RESERVE_RS}` },
-            ],
-            footer: `7–25 DTE Swing MARGIN • Auto 15:10 Exit Only on Expiry Day`,
-          },
-        });
+        try {
+          await notify(OFFLINE ? enterMsg : {
+            text: enterMsg,
+            card: {
+              kind: side === 'LONG' ? 'ENTER_LONG' : 'ENTER_SHORT',
+              title: `AI RENKO ${LIVE_LABEL.toUpperCase()} • ${SYM} ${TF}`,
+              subtitle: `Brick ${brickLabel} • ST ${sig.supertrend.toFixed(2)}`,
+              execBadge: tagExec,
+              ts: b.t,
+              bars: bars.slice(Math.max(0, i - 47), i + 1),
+              levels: [
+                { price: b.c, label: `ENTRY ${b.c.toFixed(1)}`, color: '#38bdf8' },
+                { price: capSl, label: thLive.capSl > 0 ? `CAP SL ${capSl.toFixed(1)}` : `ST ${capSl.toFixed(1)}`, color: '#ef4444' },
+                { price: trigPx, label: `LOCK +${thLive.trig.toFixed(0)}p`, color: '#f59e0b', dash: '3 3' },
+              ],
+              metrics: [
+                { label: 'Dhan Option', value: optSnap.label, sub: `${LOTS} lot (${LOTS * MULT} qty)` },
+                { label: 'Option Entry', value: `₹${optSnap.premium}`, sub: `Delta ${optSnap.delta} (${optSnap.live ? 'LIVE' : 'EST'})` },
+                { label: 'Index Levels', value: `${b.c.toFixed(1)} → ${thLive.capSl > 0 ? `Cap ${capSl.toFixed(1)}` : `ST ${capSl.toFixed(1)}`}`, sub: `+${thLive.trig}p -> +${thLive.floor}p Lock` },
+                { label: 'Active Status', value: tagExec, sub: patPos ? `Patrick ${patPos.side} Active` : `Reserve ₹${PATRICK_RESERVE_RS}` },
+              ],
+              footer: `7–25 DTE Swing MARGIN • Auto 15:10 Exit Only on Expiry Day`,
+            },
+          });
+        } catch (e) {
+          console.error(`[${BOT_NAME}] Enter notify error:`, e.message);
+        }
       }
     }
 
