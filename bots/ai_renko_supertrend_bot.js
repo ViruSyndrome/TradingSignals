@@ -796,7 +796,11 @@ async function scanOnce(dhan, botState) {
           liveExecMsg = `\n⏸️ ${mLabel} PAUSED: Patrick active ${patPos.side} takes priority (filter=${PAUSE_ON_PATRICK})`;
         } else {
           const posLive = { ...newPosBase };
-          if (AUTO_TRADE && optSnap.live && optSnap.securityId) {
+          if (AUTO_TRADE && optSnap.live && optSnap.securityId && botState.lastLiveEntryBarTs === b.t) {
+            liveExecMsg = `\n🛡️ ${mLabel} Live BUY skipped (already placed on bar ${barIso})`;
+          } else if (AUTO_TRADE && optSnap.live && optSnap.securityId) {
+            botState.lastLiveEntryBarTs = b.t;
+            if (!OFFLINE) saveJsonState(STATE_PATH, botState);
             try {
               const ord = await executeOptionSwingOrder(activeDhan, {
                 autoTrade: true,
