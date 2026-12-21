@@ -73,13 +73,17 @@ function getBotOwnedSecurityIds() {
       if (!fs.existsSync(fp)) continue;
       const raw = JSON.parse(fs.readFileSync(fp, 'utf8'));
       const candidates = [
+        raw?.modeA?.pos,
+        raw?.modeB?.pos,
         raw?.modeC?.pos,
         raw?.pos,
-        ...(raw?.bySymbol ? Object.values(raw.bySymbol).map((x) => x?.pos) : []),
+        raw?.optPos,
+        ...(raw?.bySymbol ? Object.values(raw.bySymbol).flatMap((x) => [x?.pos, x?.optPos]) : []),
       ];
       for (const p of candidates) {
-        if (p && p.liveOrderPlaced && p.optSecurityId) {
-          owned.add(String(p.optSecurityId));
+        const secId = p?.optSecurityId || p?.securityId;
+        if (p && (p.liveOrderPlaced || p.livePlaced) && secId) {
+          owned.add(String(secId));
         }
       }
     } catch (_) {}
