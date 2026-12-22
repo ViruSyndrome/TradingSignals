@@ -585,7 +585,20 @@ async function reconcileLivePosition(activeDhan, botState) {
   if (hasLive && !open.some((p) => String(p.securityId) === String(live.optSecurityId))) {
     msg = `⚠️ RECON MISMATCH: bot shows live ${live.side} ${live.optLabel} OPEN but Dhan shows NO open position for it. Check Dhan.`;
   } else if (!hasLive && open.length > 0) {
-    msg = `⚠️ RECON MISMATCH: bot is FLAT but Dhan shows open position(s): ${open.map((p) => `${p.tradingSymbol} x${p.netQty}`).join(', ')}. Check Dhan.`;
+    let manualIds = new Set();
+    try {
+      const mgrPath = path.join(__dirname, 'state_manual_redbar_mgr.json');
+      if (fs.existsSync(mgrPath)) {
+        const mgr = JSON.parse(fs.readFileSync(mgrPath, 'utf8'));
+        for (const m of Object.values(mgr?.managed || {})) {
+          if (m?.securityId) manualIds.add(String(m.securityId));
+        }
+      }
+    } catch (_) {}
+    const unmanaged = open.filter((p) => !manualIds.has(String(p.securityId)));
+    if (unmanaged.length > 0) {
+      msg = `⚠️ RECON MISMATCH: bot is FLAT but Dhan shows open position(s): ${unmanaged.map((p) => `${p.tradingSymbol} x${p.netQty}`).join(', ')}. Check Dhan.`;
+    }
   }
   if (!msg) {
     reconMismatchStreak = 0;
