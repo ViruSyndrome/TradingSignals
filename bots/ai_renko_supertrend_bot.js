@@ -15,6 +15,7 @@ const {
   resolveSwingOption,
   fetchOptionLiveOrEstExit,
   executeOptionSwingOrder,
+  getOpenDhanPositions,
   createDhanClient,
   isDhanConfigured,
 } = require('../js/futures_bot_runtime.js');
@@ -369,6 +370,7 @@ async function closeModeBookPosition(cfg, book, pos, exitPx, reason, activeDhan,
   pos.exitTs = pos.exitTs || Date.now();
   let execNote = '';
   if (cfg.key === LIVE_MODE && AUTO_TRADE && pos.liveOrderPlaced && pos.optSecurityId) {
+    let exitFailed = false;
     try {
       const ord = await executeOptionSwingOrder(activeDhan, {
         autoTrade: true,
@@ -379,9 +381,30 @@ async function closeModeBookPosition(cfg, book, pos, exitPx, reason, activeDhan,
         qtyPerLot: MULT,
         tag: `RNK_${reason}`.slice(0, 12),
       });
-      execNote = ord.placed ? `\nBroker EXIT Order: ${ord.orderId || 'OK'}` : `\nBroker EXIT Skipped: ${ord.reason}`;
+      if (ord.placed) {
+        execNote = `\nBroker EXIT Order: ${ord.orderId || 'OK'}`;
+      } else if (ord.reason === 'NO_OPEN_POSITION') {
+        execNote = '\nBroker EXIT Skipped: already flat on Dhan';
+      } else {
+        exitFailed = true;
+        execNote = `\nBroker EXIT Skipped: ${ord.reason}`;
+      }
     } catch (e) {
+      exitFailed = true;
       execNote = `\n⚠️ Broker EXIT Error: ${e.message}`;
+    }
+    if (exitFailed) {
+      // Dhan position may still be open: keep it in state and retry from the fast watcher instead of orphaning it.
+      pos.pendingExitReason = pos.pendingExitReason || reason;
+      pos.exitTs = null;
+      const nowMs = Date.now();
+      if (!pos.lastExitFailAlertAt || nowMs - pos.lastExitFailAlertAt > 120000) {
+        pos.lastExitFailAlertAt = nowMs;
+        try {
+          await notify(`🚨 LIVE EXIT NOT CONFIRMED (${reason}) ${SYM} ${pos.side} ${pos.optLabel}${execNote}\nPosition kept open in bot state; retrying every ${Math.round(INTRABAR_POLL_MS / 1000)}s. Check Dhan.`);
+        } catch (_) {}
+      }
+      return false;
     }
   }
   const exitOptPx = await fetchOptionExitPremium(activeDhan, pos, exitPx);
@@ -516,6 +539,65 @@ async function advanceModeProtections(cfg, pos, highPx, lowPx, atrPx, nowMs, tag
 let intrabarBusy = false;
 let scanBusy = false;
 
+const MAX_LIVE_ENTRIES_PER_DAY = Math.max(1, Number(process.env.AI_RENKO_MAX_LIVE_ENTRIES_PER_DAY || 3));
+let lastReconAt = 0;
+let lastReconAlertAt = 0;
+let reconMismatchStreak = 0;
+
+/**
+ * Pre-entry live guards. Returns a block reason string, or '' when a live BUY is allowed.
+ * Fails closed: daily entry cap, Dhan unreachable, or Dhan already holding any open position.
+ */
+async function evaluateLiveEntryGuards(activeDhan, botState) {
+  const today = getIstClock().dateStr;
+  if (botState.liveEntryDay !== today) {
+    botState.liveEntryDay = today;
+    botState.liveEntryCount = 0;
+  }
+  if ((botState.liveEntryCount || 0) >= MAX_LIVE_ENTRIES_PER_DAY) {
+    return `daily live entry cap ${MAX_LIVE_ENTRIES_PER_DAY} reached`;
+  }
+  const open = await getOpenDhanPositions(activeDhan);
+  if (open === null) return 'Dhan positions unavailable (fail-closed)';
+  if (open.length > 0) {
+    return `Dhan already holds open position(s): ${open.map((p) => `${p.tradingSymbol} x${p.netQty}`).join(', ')}`;
+  }
+  botState.liveEntryCount = (botState.liveEntryCount || 0) + 1;
+  if (!OFFLINE) saveJsonState(STATE_PATH, botState);
+  return '';
+}
+
+/**
+ * Alert-only reconciliation between bot state and Dhan positions (needs 2 consecutive mismatches).
+ */
+async function reconcileLivePosition(activeDhan, botState) {
+  if (OFFLINE || !AUTO_TRADE || !activeDhan) return;
+  const clk = getIstClock();
+  if (!clk.isOpen) return;
+  const live = botState[LIVE_MODE]?.pos;
+  const hasLive = Boolean(live && live.liveOrderPlaced && live.optSecurityId);
+  const now = Date.now();
+  if (now - lastReconAt < (hasLive ? 60000 : 180000)) return;
+  lastReconAt = now;
+  const open = await getOpenDhanPositions(activeDhan);
+  if (open === null) return;
+  let msg = null;
+  if (hasLive && !open.some((p) => String(p.securityId) === String(live.optSecurityId))) {
+    msg = `⚠️ RECON MISMATCH: bot shows live ${live.side} ${live.optLabel} OPEN but Dhan shows NO open position for it. Check Dhan.`;
+  } else if (!hasLive && open.length > 0) {
+    msg = `⚠️ RECON MISMATCH: bot is FLAT but Dhan shows open position(s): ${open.map((p) => `${p.tradingSymbol} x${p.netQty}`).join(', ')}. Check Dhan.`;
+  }
+  if (!msg) {
+    reconMismatchStreak = 0;
+    return;
+  }
+  reconMismatchStreak += 1;
+  if (reconMismatchStreak >= 2 && now - lastReconAlertAt > 600000) {
+    lastReconAlertAt = now;
+    try { await notify(msg); } catch (_) {}
+  }
+}
+
 /**
  * Evaluate real-time intrabar Spot triggers for Mode C (+lock, theta boost, 5x ATR trail, hard cap SL, Stage 3, expiry close).
  * Returns true if Mode C position state changed (closed or lock/trail advanced) so callers can persist immediately.
@@ -539,7 +621,10 @@ async function checkModeCLiveIntrabar(activeDhan, botState) {
 
     let exitPx = null;
     let reason = null;
-    if (pos.locked && hitFloor(spot, pos.lockPrice, pos.side)) {
+    if (pos.pendingExitReason) {
+      exitPx = spot;
+      reason = `${pos.pendingExitReason}_RETRY`;
+    } else if (pos.locked && hitFloor(spot, pos.lockPrice, pos.side)) {
       exitPx = spot;
       reason = 'PROFIT_LOCK_LTP';
     } else if (hitFloor(spot, pos.stage3Floor, pos.side)) {
@@ -813,7 +898,10 @@ async function scanOnce(dhan, botState) {
           } else if (AUTO_TRADE && optSnap.live && optSnap.securityId) {
             botState.lastLiveEntryBarTs = b.t;
             if (!OFFLINE) saveJsonState(STATE_PATH, botState);
-            try {
+            const liveGuardMsg = await evaluateLiveEntryGuards(activeDhan, botState);
+            if (liveGuardMsg) {
+              liveExecMsg = `\n🛡️ ${mLabel} Live BUY blocked (${liveGuardMsg}) — tracking Paper`;
+            } else try {
               const ord = await executeOptionSwingOrder(activeDhan, {
                 autoTrade: true,
                 securityId: optSnap.securityId,
@@ -999,12 +1087,15 @@ async function main() {
 
   // Fast intrabar LTP watcher: ONLY polls Dhan LTP while Mode C has an open live/paper position during market hours
   setInterval(async () => {
-    if (!botState.modeC?.pos || intrabarBusy || scanBusy || !sharedDhan) return;
+    if (intrabarBusy || scanBusy || !sharedDhan) return;
     try {
       const clk = getIstClock();
       if (!clk.isOpen) return;
-      const changed = await checkModeCLiveIntrabar(sharedDhan, botState);
-      if (changed) saveJsonState(STATE_PATH, botState);
+      if (botState[LIVE_MODE]?.pos) {
+        const changed = await checkModeCLiveIntrabar(sharedDhan, botState);
+        if (changed) saveJsonState(STATE_PATH, botState);
+      }
+      await reconcileLivePosition(sharedDhan, botState);
     } catch (e) {
       console.error(`[${BOT_NAME}] Intrabar LTP watch error:`, e.message);
     }

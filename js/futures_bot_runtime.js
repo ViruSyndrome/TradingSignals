@@ -415,6 +415,20 @@ async function getAvailableBalance(dhan) {
   }
 }
 
+/**
+ * All currently open Dhan positions (netQty != 0). Returns null if Dhan is unreachable so callers can fail closed.
+ */
+async function getOpenDhanPositions(dhan) {
+  if (!dhanReady(dhan)) return null;
+  try {
+    const pos = await dhan.getPositions();
+    const list = Array.isArray(pos) ? pos : (pos?.data || []);
+    return list.filter((p) => Number(p.netQty || 0) !== 0);
+  } catch {
+    return null;
+  }
+}
+
 async function hasOpenSecurityPosition(dhan, securityId) {
   if (!dhanReady(dhan) || !securityId) return false;
   try {
@@ -681,6 +695,7 @@ module.exports = {
   getNiftySpotLtp,
   getAvailableBalance,
   hasOpenSecurityPosition,
+  getOpenDhanPositions,
   resolveSwingOption,
   fetchOptionLiveOrEstExit,
   executeOptionSwingOrder,

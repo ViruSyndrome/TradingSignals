@@ -76,15 +76,17 @@ Never flip a bot or new strategy mode to live execution without completing **all
 1. **Cross-Bot Interference Audit:**
    - Verify `manual-redbar-manager` (`BOT_STATE_FILES` & `getBotOwnedSecurityIds()` in `bots/manual_redbar_manager_bot.js`) and `manual-binance-manager` (`closeBotSlice`) explicitly recognize and **ignore** the promoted bot's active book/mode (`modeA`, `modeB`, `modeC`, `pos`, `optPos`, `bySymbol`).
    - Ensure paper-only bots cannot pause/block live bots (e.g. `AI_RENKO_PAUSE_ON_PATRICK: 'none'` when Patrick is paper).
-2. **Same-Bar Idempotency & Error Isolation:**
-   - Persist a same-bar live-entry mutex (e.g. `botState.lastLiveEntryBarTs = b.t` saved immediately to disk) so a bot can **never** place 2+ live orders on the same candle even if an error or restart occurs.
+2. **Hard Live Safety Limits & Error Isolation:**
+   - Enforce a **daily live order cap** (`AI_RENKO_MAX_LIVE_ENTRIES_PER_DAY=3`), a **persisted same-bar live-entry mutex** (`botState.lastLiveEntryBarTs = b.t` saved immediately to disk), and **fail-closed entry & exit guards** (block live BUY if Dhan `/v2/positions` is unreachable or already holds an open position; keep position in state and retry every `15s` if live SELL fails).
    - Wrap all post-order `notify()` / Telegram card rendering in `try/catch` so formatting errors can **never** abort `scanOnce` before `lastProcessedTs` advances.
-3. **Exercise Every Live & Notification Code Path:**
-   - When changing `LIVE_MODE`, strike selection, or Telegram cards, run syntax checks + `node scripts/test_futures_bots.js` AND verify no undefined variables or mismatched return shapes exist in live-only branches (`enter`, `exit`, `intrabar`, `notify` card).
-4. **Live Capital, Margin & Token Verification:**
+3. **Position Reconciliation on Poll:**
+   - Every live bot must run `reconcileLivePosition` (`getOpenDhanPositions`, 60s when open / 180s when flat) and alert on Telegram after 2 consecutive state-vs-broker mismatches.
+4. **Exercise Every Live & Notification Code Path (Simulated-Broker Replay):**
+   - Run `node scripts/test_live_guards.js`, `node scripts/test_futures_bots.js`, and `node bots/ai_renko_supertrend_bot.js --offline` (plus mocked/simulated Dhan client tests for live-only `enter`, `exit`, `intrabar`, and `notify` card branches) before deploying.
+5. **Live Capital, Margin & Token Verification:**
    - Check `/v2/fundlimit` (`premium × qty × 1.03 <= availabelBalance`, plus any OTM fallback) and verify the Dhan token `exp` covers the full session.
-5. **Post-Deploy Live Watch:**
-   - Inspect `pm2 logs <app> --lines 20 --nostream` (both out and error logs) right after restart AND verify `/v2/orders` + `/v2/positions` after the first live signal.
+6. **Staged Go-Live & Post-Deploy Live Watch:**
+   - Inspect `pm2 logs <app> --lines 20 --nostream` (both out and error logs) right after restart AND verify `/v2/orders` + `/v2/positions` after the first few live signals.
 
 ---
 
