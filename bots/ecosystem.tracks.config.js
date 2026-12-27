@@ -87,7 +87,7 @@ module.exports = {
       },
     },
     {
-      name: 'ai-renko-nifty-paper',
+      name: 'ai-renko-nifty-live',
       script: './bots/ai_renko_supertrend_bot.js',
       cwd: '.',
       env: {
