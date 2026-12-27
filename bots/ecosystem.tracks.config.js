@@ -108,7 +108,7 @@ module.exports = {
         AI_RENKO_C_ATR_MULT: '2',
         AI_RENKO_C_STAGE3_TRIG: '700',
         AI_RENKO_C_STAGE3_GIVE: '150',
-        AI_RENKO_LOTS: '1',
+        AI_RENKO_LOTS: '2',
         AI_RENKO_MIN_DTE: '7',
         AI_RENKO_MAX_DTE: '25',
         AI_RENKO_STRIKE_MODE: 'atm',
