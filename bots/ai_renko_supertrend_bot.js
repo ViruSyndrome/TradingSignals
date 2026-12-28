@@ -3,7 +3,7 @@
 require('dotenv').config();
 const fs = require('fs');
 const path = require('path');
-const { calculateAIRenkoSupertrend } = require('../js/ai_renko_supertrend.js');
+const { calculateAIRenkoSupertrend, calcEMA } = require('../js/ai_renko_supertrend.js');
 const {
   createNotifier,
   loadJsonState,
@@ -43,6 +43,8 @@ const MODE_B_LOCK_PCT = Number(process.env.AI_RENKO_LOCK_FLOOR_PCT || 0);
 const MODE_B_CAP_SL_RAW = Number(process.env.AI_RENKO_B_CAP_SL || 0);
 const MODE_B_CAP_SL_PTS = MODE_B_CAP_SL_RAW > 0 ? MODE_B_CAP_SL_RAW : Infinity;
 const MODE_B_CAP_SL_PCT = Number(process.env.AI_RENKO_B_CAP_SL_PCT || 0);
+const MODE_B_EMA_LEN = Math.max(0, Number(process.env.AI_RENKO_B_EMA_LEN || 0));
+const MODE_C_EMA_LEN = Math.max(0, Number(process.env.AI_RENKO_C_EMA_LEN || 0));
 
 // Mode C Hybrid Smart-Lock + Tail-Risk Cap + Theta Guard + 5x ATR Trail + Stage 3 Blow-Off Trail:
 const MODE_C_TRIGGER_PTS = Number(process.env.AI_RENKO_C_TRIG || (SYM === 'SENSEX' ? 400 : 120.0));
@@ -806,6 +808,9 @@ async function scanOnce(dhan, botState) {
   if (startIdx < 0) return;
 
   const rbSigMap = EXIT_ON_OPPOSITE_REDBAR ? buildNative1hFirstRedSignals(bars) : null;
+  const closes = (MODE_B_EMA_LEN > 0 || MODE_C_EMA_LEN > 0) ? bars.map((b) => b.c) : null;
+  const emaB = MODE_B_EMA_LEN > 0 ? calcEMA(closes, MODE_B_EMA_LEN) : null;
+  const emaC = MODE_C_EMA_LEN > 0 ? calcEMA(closes, MODE_C_EMA_LEN) : null;
 
   for (let i = Math.max(20, startIdx); i < bars.length; i++) {
     const b = bars[i];
@@ -893,6 +898,12 @@ async function scanOnce(dhan, botState) {
       for (const mKey of ['modeB', 'modeC']) {
         const mLabel = mKey === 'modeB' ? 'Mode B' : 'Mode C';
         if (botState[mKey].pos) continue;
+        const reqEmaLen = mKey === 'modeB' ? MODE_B_EMA_LEN : MODE_C_EMA_LEN;
+        if (reqEmaLen > 0) {
+          const eVal = (mKey === 'modeB' ? emaB : emaC)?.[i];
+          const emaOk = eVal != null && ((side === 'LONG' && b.c > eVal) || (side === 'SHORT' && b.c < eVal));
+          if (!emaOk) continue;
+        }
         if (mKey !== LIVE_MODE) {
           botState[mKey].pos = { ...newPosBase };
           enteredModes.push(`${mLabel} (Paper)`);

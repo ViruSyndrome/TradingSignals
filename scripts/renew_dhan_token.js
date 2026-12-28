@@ -21,6 +21,8 @@ const DHAN_APPS = [
   'ha-cci-dhan-paper',
   'nov6-nifty-track1',
   'redbar-advanced-paper',
+  'ai-renko-nifty-exp-paper',
+  'ai-renko-sensex-ema200-paper',
 ];
 
 function decodeExpIst(jwt) {
