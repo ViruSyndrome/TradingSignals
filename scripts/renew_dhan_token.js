@@ -133,10 +133,18 @@ async function main() {
   console.log(`[DHAN_RENEW] Updated .env | New expiry: ${newMeta.expIst} IST | Avail: ₹${funds.availabelBalance}`);
 
   if (doRestart) {
-    execSync(`pm2 restart ${DHAN_APPS.join(' ')} --update-env --silent && pm2 save --force`, {
-      cwd: ROOT,
-      stdio: 'inherit',
-    });
+    let appsToRestart = DHAN_APPS;
+    try {
+      const list = JSON.parse(execSync('pm2 jlist', { cwd: ROOT, encoding: 'utf8' }));
+      const onlineSet = new Set(list.filter((p) => p?.pm2_env?.status === 'online').map((p) => p.name));
+      appsToRestart = DHAN_APPS.filter((name) => onlineSet.has(name));
+    } catch {}
+    if (appsToRestart.length) {
+      execSync(`pm2 restart ${appsToRestart.join(' ')} --update-env --silent && pm2 save --force`, {
+        cwd: ROOT,
+        stdio: 'inherit',
+      });
+    }
   }
 
   if (!quietTg) {
