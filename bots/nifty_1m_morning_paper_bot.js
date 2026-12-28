@@ -97,7 +97,7 @@ async function fetchNifty1mBars() {
   }
 }
 
-async function closeBookPos(dhan, st, bookCfg, exitIdx, reason) {
+async function closeBookPos(dhan, st, bookCfg, exitIdx, reason, exitBatch = null) {
   const bk = st.books[bookCfg.key];
   const pos = bk?.pos;
   if (!pos) return;
@@ -145,17 +145,61 @@ async function closeBookPos(dhan, st, bookCfg, exitIdx, reason) {
   if (bk.recentTrades.length > 40) bk.recentTrades.shift();
   bk.pos = null;
 
+  const item = {
+    label: bookCfg.label,
+    side: pos.side,
+    reason,
+    entryIdx: pos.entryIdx,
+    exitIdx,
+    netIdx,
+    netFutRs,
+    optLabel: pos.optLabel,
+    entryOpt: pos.entryOpt,
+    exitOpt,
+    optNetRs,
+  };
+  if (exitBatch) {
+    exitBatch.push(item);
+    return;
+  }
+  await flushExitBatch(st, [item]);
+}
+
+async function flushExitBatch(st, exitBatch) {
+  if (!exitBatch || !exitBatch.length) return;
   const sb = BOOKS.map((c) => {
     const b = st.books[c.key];
     return `${c.label}: ${b.wins}W/${b.trades - b.wins}L (${b.netFutRs >= 0 ? '+' : ''}₹${b.netFutRs})`;
   }).join(' | ');
 
-  const emoji = netIdx > 0 ? '✅' : (netIdx === 0 ? '➖' : '🛑');
+  const first = exitBatch[0];
+  const sameHeadline = exitBatch.every(
+    (x) => x.side === first.side && x.reason === first.reason && x.entryIdx === first.entryIdx && x.exitIdx === first.exitIdx
+  );
+
+  if (sameHeadline) {
+    const emoji = first.netIdx > 0 ? '✅' : (first.netIdx === 0 ? '➖' : '🛑');
+    const labels = exitBatch.map((x) => x.label).join(' · ');
+    const optLine = first.optLabel
+      ? `Opt ${first.optLabel}: ₹${first.entryOpt} → ₹${first.exitOpt} (${first.optNetRs >= 0 ? '+' : ''}₹${first.optNetRs})\n`
+      : '';
+    await notify(
+      `${emoji} [EXIT ${labels}] NIFTY 1m ${first.side} (${first.reason})\n` +
+      `Idx: ${first.entryIdx.toFixed(1)} → ${first.exitIdx.toFixed(1)} (${first.netIdx >= 0 ? '+' : ''}${first.netIdx}p | ${first.netFutRs >= 0 ? '+' : ''}₹${first.netFutRs})\n` +
+      optLine +
+      `All Books: ${sb}`
+    );
+    return;
+  }
+
+  const lines = exitBatch.map((x) => {
+    const emoji = x.netIdx > 0 ? '✅' : (x.netIdx === 0 ? '➖' : '🛑');
+    return `${emoji} ${x.label}: ${x.side} (${x.reason}) | ${x.entryIdx.toFixed(1)}→${x.exitIdx.toFixed(1)} (${x.netIdx >= 0 ? '+' : ''}${x.netIdx}p | ${x.netFutRs >= 0 ? '+' : ''}₹${x.netFutRs})`;
+  });
   await notify(
-    `${emoji} [EXIT ${bookCfg.label}] NIFTY 1m ${pos.side} (${reason})\n` +
-    `Idx: ${pos.entryIdx.toFixed(1)} → ${exitIdx.toFixed(1)} (${netIdx >= 0 ? '+' : ''}${netIdx}p | ${netFutRs >= 0 ? '+' : ''}₹${netFutRs})\n` +
-    `${pos.optLabel ? `Opt ${pos.optLabel}: ₹${pos.entryOpt} → ₹${exitOpt} (${optNetRs >= 0 ? '+' : ''}₹${optNetRs})\n` : ''}` +
-    `All Books: ${sb}`
+    `📊 [EXIT ${exitBatch.length} Books] NIFTY 1m\n` +
+    lines.join('\n') +
+    `\nAll Books: ${sb}`
   );
 }
 
@@ -178,27 +222,29 @@ async function scanOnce(dhan, st) {
   // 1. Intrabar LTP check across any open books (single LTP call!)
   const anyOpen = BOOKS.some((c) => Boolean(st.books[c.key].pos));
   if (anyOpen) {
+    const ltpExitBatch = [];
     const ltp = await getSpotLtp(dhan, 'NIFTY').catch(() => 0);
     for (const c of BOOKS) {
       const p = st.books[c.key].pos;
       if (!p) continue;
       if (clk.mins >= c.endMins) {
-        await closeBookPos(dhan, st, c, ltp > 0 ? ltp : p.entryIdx, c.endMins === MORNING_END_MINS ? 'MORNING_EOD_1215' : 'EOD_1515');
+        await closeBookPos(dhan, st, c, ltp > 0 ? ltp : p.entryIdx, c.endMins === MORNING_END_MINS ? 'MORNING_EOD_1215' : 'EOD_1515', ltpExitBatch);
         continue;
       }
       if (!(ltp > 0)) continue;
       if ((p.side === 'LONG' && ltp >= p.tp2Idx) || (p.side === 'SHORT' && ltp <= p.tp2Idx)) {
-        await closeBookPos(dhan, st, c, p.tp2Idx, 'TP_2X_LTP');
+        await closeBookPos(dhan, st, c, p.tp2Idx, 'TP_2X_LTP', ltpExitBatch);
       } else if (c.hardCap > 0 && ((p.side === 'LONG' && ltp <= p.entryIdx - c.hardCap) || (p.side === 'SHORT' && ltp >= p.entryIdx + c.hardCap))) {
-        await closeBookPos(dhan, st, c, p.side === 'LONG' ? p.entryIdx - c.hardCap : p.entryIdx + c.hardCap, 'HARD_CAP_SL_LTP');
+        await closeBookPos(dhan, st, c, p.side === 'LONG' ? p.entryIdx - c.hardCap : p.entryIdx + c.hardCap, 'HARD_CAP_SL_LTP', ltpExitBatch);
       } else if ((c.slMode !== 'close5m' || p.locked) && ((p.side === 'LONG' && ltp <= p.slIdx) || (p.side === 'SHORT' && ltp >= p.slIdx))) {
-        await closeBookPos(dhan, st, c, p.slIdx, p.locked ? `LOCK_${c.lockPts}P_LTP` : 'WICK_SL_LTP');
+        await closeBookPos(dhan, st, c, p.slIdx, p.locked ? `LOCK_${c.lockPts}P_LTP` : 'WICK_SL_LTP', ltpExitBatch);
       } else if (!p.locked && ((p.side === 'LONG' && ltp >= p.tp1Idx) || (p.side === 'SHORT' && ltp <= p.tp1Idx))) {
         p.locked = true;
         const flr = lockFloorPrice(p, c.lockPts);
         p.slIdx = p.side === 'LONG' ? Math.max(p.slIdx, flr) : Math.min(p.slIdx, flr);
       }
     }
+    await flushExitBatch(st, ltpExitBatch);
   }
 
   // 2. Fetch completed 5m & 1m bars
@@ -232,25 +278,26 @@ async function scanOnce(dhan, st) {
     if (b.t < frEndTs) continue;
 
     // Manage open positions across all books
+    const barExitBatch = [];
     const is5mCloseBar = (b.t + 60000) % 300000 === 0;
     for (const c of BOOKS) {
       const p = st.books[c.key].pos;
       if (!p) continue;
       if ((p.side === 'LONG' && b.h >= p.tp2Idx) || (p.side === 'SHORT' && b.l <= p.tp2Idx)) {
-        await closeBookPos(dhan, st, c, p.tp2Idx, 'TP_2X');
+        await closeBookPos(dhan, st, c, p.tp2Idx, 'TP_2X', barExitBatch);
         continue;
       }
       if (c.hardCap > 0 && ((p.side === 'LONG' && b.l <= p.entryIdx - c.hardCap) || (p.side === 'SHORT' && b.h >= p.entryIdx + c.hardCap))) {
-        await closeBookPos(dhan, st, c, p.side === 'LONG' ? p.entryIdx - c.hardCap : p.entryIdx + c.hardCap, 'HARD_CAP_SL');
+        await closeBookPos(dhan, st, c, p.side === 'LONG' ? p.entryIdx - c.hardCap : p.entryIdx + c.hardCap, 'HARD_CAP_SL', barExitBatch);
         continue;
       }
       if (c.slMode === 'close5m' && !p.locked) {
         if (is5mCloseBar && ((p.side === 'LONG' && b.c <= p.slIdx) || (p.side === 'SHORT' && b.c >= p.slIdx))) {
-          await closeBookPos(dhan, st, c, b.c, 'CLOSE5M_SL');
+          await closeBookPos(dhan, st, c, b.c, 'CLOSE5M_SL', barExitBatch);
           continue;
         }
       } else if ((p.side === 'LONG' && b.l <= p.slIdx) || (p.side === 'SHORT' && b.h >= p.slIdx)) {
-        await closeBookPos(dhan, st, c, p.slIdx, p.locked ? `LOCK_${c.lockPts}P` : 'WICK_SL');
+        await closeBookPos(dhan, st, c, p.slIdx, p.locked ? `LOCK_${c.lockPts}P` : 'WICK_SL', barExitBatch);
         continue;
       }
       if (!p.locked && ((p.side === 'LONG' && b.h >= p.tp1Idx) || (p.side === 'SHORT' && b.l <= p.tp1Idx))) {
@@ -259,9 +306,10 @@ async function scanOnce(dhan, st) {
         p.slIdx = p.side === 'LONG' ? Math.max(p.slIdx, flr) : Math.min(p.slIdx, flr);
       }
       if (clk.mins >= c.endMins) {
-        await closeBookPos(dhan, st, c, b.c, c.endMins === MORNING_END_MINS ? 'MORNING_EOD_1215' : 'EOD_1515');
+        await closeBookPos(dhan, st, c, b.c, c.endMins === MORNING_END_MINS ? 'MORNING_EOD_1215' : 'EOD_1515', barExitBatch);
       }
     }
+    await flushExitBatch(st, barExitBatch);
 
     // Check fresh entry (1m EMA 30 aligned)
     if (clk.mins >= 9 * 60 + 20) {
