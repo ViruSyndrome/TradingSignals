@@ -4584,7 +4584,11 @@ const RangeEmaUI = {
 
     // Renko View is chart-only (not a strategy); brick size still used as spike ruler in entryGate
     if (isRenkoMode && typeof RedBarTrend !== 'undefined' && RedBarTrend.buildRenkoSeries) {
-      const bSize = o.renko?.brickSize || (row.bars[row.bars.length - 1].c * 0.0018);
+      const symId = String(inst?.id || '').toUpperCase();
+      const lastSpot = row.bars[row.bars.length - 1].c;
+      const bSize = symId === 'NIFTY'
+        ? 33.33
+        : (symId === 'SENSEX' ? +(lastSpot * 0.0015).toFixed(2) : (o.renko?.brickSize || (lastSpot * 0.0018)));
       const allBricks = RedBarTrend.buildRenkoSeries(row.bars, bSize);
       const showN = Math.min(seriesCap, Math.max(1, allBricks.length));
       const endIdx = Math.max(showN, allBricks.length - panOffset);
@@ -4959,6 +4963,10 @@ const RangeEmaUI = {
       const fullEma5 = this._emaSeries(fullCloses, 5);
       ema5Slice = isRenkoMode ? fullEma5 : fullEma5.slice(visStart, visStart + bars.length);
     }
+    let ema200Slice = null;
+    if (isRenkoMode && bars.length >= 20) {
+      ema200Slice = this._emaSeries(bars.map((b) => b.c), 200);
+    }
 
     // Volatility Band around EMA 30 (±1.5x ATR(14))
     const vbBars = isRenkoMode ? bars : row.bars;
@@ -5064,6 +5072,17 @@ const RangeEmaUI = {
         fill: false,
         tension: 0.1,
         order: 2,
+      }] : []),
+      ...(ema200Slice ? [{
+        label: 'EMA 200 (Renko Trend)',
+        data: ema200Slice,
+        borderColor: '#f59e0b',
+        borderWidth: 2,
+        borderDash: [6, 3],
+        pointRadius: 0,
+        fill: false,
+        tension: 0.1,
+        order: 3,
       }] : []),
       {
         label: 'EMA 30 Vol Band +1.5×ATR',
@@ -5943,7 +5962,7 @@ const RangeEmaUI = {
     }
     this._chart.$rbSetup3 = o.setup3 || o.playbook?.setup3 || null;
     const obCfg = this._getObSettings();
-    this._chart.$rbOrderBlocks = isRenkoMode ? [] : this._detectOrderBlocks(bars, obCfg);
+    this._chart.$rbOrderBlocks = this._detectOrderBlocks(bars, obCfg);
     const mtfFreshOBs = [];
     const mtfByTf = {};
     const mtfMitByTf = {};
