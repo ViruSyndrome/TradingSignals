@@ -16,7 +16,6 @@ const DHAN_APPS = [
   'ai-renko-nifty-live',
   'ai-renko-sensex-live',
   'manual-redbar-manager',
-  'nifty-1m-morning-paper',
   'sweetspot-nifty-paper',
   'redbar-trade1-paper',
   'ha-cci-dhan-paper',
