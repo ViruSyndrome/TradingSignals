@@ -14,8 +14,8 @@ const POLL_MS = Number(process.env.MNQ_POLL_MS || 120000);
 const STATE_PATH = path.join(__dirname, 'state_mnq_15m_airenko.json');
 
 const BOOKS = [
-  { key: 'bookA', label: '0.15%/Cap0.40%', brickPct: 0.0015, capPct: 0.0040 },
-  { key: 'bookB', label: '0.20%/Cap0.50%', brickPct: 0.0020, capPct: 0.0050 },
+  { key: 'bookA', label: '0.12%/Cap0.40%', brickPct: 0.0012, capPct: 0.0040 },
+  { key: 'bookB', label: '0.20%/Cap0.40%', brickPct: 0.0020, capPct: 0.0040 },
 ];
 
 const notify = createNotifier(BOT_NAME);
@@ -151,7 +151,7 @@ async function scanOnce(st) {
 async function main() {
   const st = loadJsonState(STATE_PATH, makeDefaultState);
   console.log(`[${BOT_NAME}] Started (PAPER) | MNQ 15m (0.15%/0.40% & 0.20%/0.50%)`);
-  await notify(`🤖 ${BOT_NAME} STARTED (PAPER)\nMNQ 15m ($2/pt): BookA 0.15%/Cap0.40% & BookB 0.20%/Cap0.50%`);
+  await notify(`🤖 ${BOT_NAME} STARTED (PAPER)\nMNQ 15m ($2/pt): BookA 0.12%/Cap0.40% & BookB 0.20%/Cap0.40%`);
 
   const loop = async () => {
     try {
