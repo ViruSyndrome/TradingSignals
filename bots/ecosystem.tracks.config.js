@@ -391,5 +391,14 @@ module.exports = {
         NOTIFY_TELEGRAM: 'true',
       },
     },
+    {
+      name: 'mnq-15m-airenko-paper',
+      script: './bots/mnq_15m_airenko_paper_bot.js',
+      cwd: '.',
+      env: {
+        MNQ_POLL_MS: '120000',
+        NOTIFY_TELEGRAM: 'true',
+      },
+    },
   ],
 };
