@@ -361,5 +361,35 @@ module.exports = {
         AI_RENKO_INTRABAR_POLL_MS: '21000',
       },
     },
+    {
+      name: 'btc-4h-squeeze-paper',
+      script: './bots/btc_squeeze_donchian_paper_bot.js',
+      cwd: '.',
+      env: {
+        BTC_SQ_SYMBOL: 'BTCUSDT',
+        BTC_SQ_CAPITAL_USD: '300',
+        BTC_SQ_LEVERAGE: '3',
+        BTC_SQ_POLL_MS: '300000',
+        NOTIFY_TELEGRAM: 'true',
+      },
+    },
+    {
+      name: 'nifty-orb-st-paper',
+      script: './bots/nifty_orb_st_paper_bot.js',
+      cwd: '.',
+      env: {
+        ORB_ST_POLL_MS: '61000',
+        NOTIFY_TELEGRAM: 'true',
+      },
+    },
+    {
+      name: 'nifty-ic-paper',
+      script: './bots/nifty_iron_condor_paper_bot.js',
+      cwd: '.',
+      env: {
+        IC_POLL_MS: '120000',
+        NOTIFY_TELEGRAM: 'true',
+      },
+    },
   ],
 };
