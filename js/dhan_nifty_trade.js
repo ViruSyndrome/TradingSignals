@@ -180,7 +180,11 @@ function createDhanNiftyTrade(opts = {}) {
     let want = side === 'LONG'
       ? Math.floor(Number(spotPx) / strikeStep) * strikeStep
       : Math.ceil(Number(spotPx) / strikeStep) * strikeStep;
-    if (mode === 'itm') {
+    if (mode === 'itm3') {
+      want = side === 'LONG' ? want - 3 * strikeStep : want + 3 * strikeStep;
+    } else if (mode === 'itm2') {
+      want = side === 'LONG' ? want - 2 * strikeStep : want + 2 * strikeStep;
+    } else if (mode === 'itm' || mode === 'itm1') {
       // Deeper 1-step ITM override if explicitly requested
       want = side === 'LONG' ? want - strikeStep : want + strikeStep;
     } else if (mode === 'otm1' || mode === 'otm') {

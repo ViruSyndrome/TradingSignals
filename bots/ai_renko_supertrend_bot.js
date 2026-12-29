@@ -75,6 +75,7 @@ const OPT_CAPITAL_RS = Number(process.env.AI_RENKO_OPT_CAPITAL_RS || 37790);
 const MIN_DTE_DAYS = Math.max(0, Number(process.env.AI_RENKO_MIN_DTE || 7));
 const MAX_DTE_DAYS = Math.max(MIN_DTE_DAYS + 7, Number(process.env.AI_RENKO_MAX_DTE || 25));
 const STRIKE_MODE = String(process.env.AI_RENKO_STRIKE_MODE || 'atm').toLowerCase();
+const OPT_LOCK_MIN_PTS = Math.max(0, Number(process.env.AI_RENKO_OPT_LOCK_MIN_PTS || 0));
 
 const POLL_MS = Math.max(15000, Number(process.env.AI_RENKO_POLL_MS || 60000));
 const INTRABAR_POLL_MS = Math.max(5000, Number(process.env.AI_RENKO_INTRABAR_POLL_MS || 15000));
@@ -640,8 +641,15 @@ async function checkModeCLiveIntrabar(activeDhan, botState) {
       exitPx = spot;
       reason = `${pos.pendingExitReason}_RETRY`;
     } else if (pos.locked && hitFloor(spot, pos.lockPrice, pos.side)) {
-      exitPx = spot;
-      reason = 'PROFIT_LOCK_LTP';
+      let optLockOk = true;
+      if (OPT_LOCK_MIN_PTS > 0 && pos.optLive && pos.optSecurityId && pos.entryOpt > 0) {
+        const curOpt = await fetchOptionExitPremium(activeDhan, pos, spot);
+        if (curOpt > 0 && curOpt < pos.entryOpt + OPT_LOCK_MIN_PTS) optLockOk = false;
+      }
+      if (optLockOk) {
+        exitPx = spot;
+        reason = 'PROFIT_LOCK_LTP';
+      }
     } else if (hitFloor(spot, pos.stage3Floor, pos.side)) {
       exitPx = spot;
       reason = 'STAGE3_TRAIL_LTP';
@@ -686,8 +694,15 @@ async function processProtectedModeBar(cfg, book, bar, sig, activeDhan) {
   if (pos.locked) {
     const trigPx = pos.side === 'LONG' ? bar.l : bar.h;
     if (hitFloor(trigPx, pos.lockPrice, pos.side)) {
-      exitPx = pos.lockPrice;
-      reason = 'PROFIT_LOCK';
+      let optLockOk = true;
+      if (OPT_LOCK_MIN_PTS > 0 && cfg.key === LIVE_MODE && !OFFLINE && pos.optLive && pos.optSecurityId && pos.entryOpt > 0) {
+        const curOpt = await fetchOptionExitPremium(activeDhan, pos, pos.lockPrice);
+        if (curOpt > 0 && curOpt < pos.entryOpt + OPT_LOCK_MIN_PTS) optLockOk = false;
+      }
+      if (optLockOk) {
+        exitPx = pos.lockPrice;
+        reason = 'PROFIT_LOCK';
+      }
     }
   }
 
