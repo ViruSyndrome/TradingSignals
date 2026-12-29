@@ -218,3 +218,23 @@ We upgraded the validator with two additional modes:
   - **Project-Safe Smart Refresh:** Binance tabs refresh every **`8s`**, Dhan tabs stay at **`30s`** (backed by `45s` `/api/dhan/ohlc` cache), and background tabs pause via `document.hidden`.
   - **Terminology Standardization:** Renamed `Shakti` → **`Power`**, `Paramshakti` → **`Ultimate Power`**, `Mahakaal` → **`Zenith`**, `Trikal` → **`Time Trio`**.
   - **TradingView Companion (`scripts/mahakaal_shakti_tv.pine`):** Ready-to-paste Pine Script v5 plotting `EMA 30 ± 1.5× ATR`, Mark Fibs, First Red Bar, and `04 — Order Blocks`.
+
+
+### Dec 26–29, 2026 — Option Theta Audit, Sensex Fix, Renko UI Upgrade & New Paper Bots
+- **Dhan Token Automation (`scripts/renew_dhan_token.js`):**
+  - Added automated `GET https://api.dhan.co/v2/RenewToken` runner + VM crontab (`07:30` & `19:30 IST` daily) that verifies `/v2/fundlimit`, updates `/home/ubuntu/Trading/.env`, and restarts only `online` Dhan PM2 apps (`manual-redbar-manager` & `manual-binance-manager` stopped).
+- **NIFTY AI Renko Live (`ai-renko-nifty-live`, Options + Overnight Theta Audit):**
+  - Identified why `PROFIT_LOCK_LTP` on Dec 29 (`25300 CE`, `2 lots`) closed at `-₹3,675.75` despite `+9.3` net Spot points: `7–25 DTE ATM` overnight theta (`~18p/d`) exceeded `+25p` Spot floor (`Mode B` 1-yr modeled `7–25 DTE ATM` = `PF 0.78`, `₹-73,855/lot`), while `state_ai_renko_st.json` clean 24-trade real-quote tally (`Nov 16–Dec 29`, excluding 8 Dec 21 bug repeats) remained `+₹27,878` Fut / `+₹5,411` Opt.
+  - Tested Debit Spreads (`+200p/+300p/+400p`): failed (`PF 0.41–0.77`) due to `0.22–0.30` net delta & capped runners.
+  - **Fix Deployed (`b8a32de`):** Switched `ai-renko-nifty-live` to **`1 lot` (`65` qty)**, **`15–25 DTE`**, **`itm2` (`100p` ITM, `Δ ~0.68`, lower theta)** with **`AI_RENKO_OPT_LOCK_MIN_PTS=3`** (`OptLock` blocks `PROFIT_LOCK` exits below `entryOpt + ₹3`). Modeled 1-yr `15–25 DTE ITM-100 + OptLock`: `63.8%` WR, `PF 1.34`, `+₹1,14,196/lot`, `DD ₹51,237`. *(Liquidity note: `21+ DTE` prints thinly intraday; review `8–16 DTE` vs `15–25 DTE` after `25350 PE` closes.)*
+- **SENSEX AI Renko Fix (`SENSEX_15m.json`, 2 Years, `12,436` bars):**
+  - Old Sensex `Mode B` (`0.30%→0.11%, Cap 0.50%`) tested **`PF 0.96` (`₹-40,836`)** over 2 years.
+  - Updated `ai-renko-sensex-live` (paper) to **Mode B (`0.50%→0.25%, Cap 0.40%` → `PF 1.42`, `+₹4.65L` Fut)** and **Mode C (`Pure ST Flip, Cap 0.40%` → `PF 1.62`, `+₹7.84L` Fut / `PF 1.16`, `+₹1.14L` Opt)**.
+- **Dr. Devendra Masterclass (`WnqWcSYKWN4`) & Renko UI Upgrades (`js/range_ema_ui.js`):**
+  - Verified `ATR(5)` = 5-day session range (`6h` India / `23h` BTC / `22h` Gold) ÷ `6` (`33.33`) or `÷ 12` (`16.67`), `3-brick` SL, and `200 MA` filter. Backtesting `5m` vs `15m` confirmed `5m` degrades both NIFTY (`PF 0.90`) and SENSEX (`PF 0.90–0.93`).
+  - Added per-mode `EMA 200` (`AI_RENKO_B_EMA_LEN` / `AI_RENKO_C_EMA_LEN`) and launched `ai-renko-nifty-exp-paper` (`Mode B+EMA200` & `Pure Flip -100p`) + `ai-renko-sensex-ema200-paper` (`PF 1.77` backtest).
+  - Upgraded TrendRunner Renko chart view (`8e7e0c3`): `33.33`/`0.15%` bricks, `EMA 200` trend line, and enabled `🧱 OB` in Renko mode.
+- **New Paper Bots & Cross-Market Research (`febd56f`, `03eb838`):**
+  - Retired `nifty-1m-morning-paper` (`0W/19L` on `1m` wick noise).
+  - Tested Fabio `5m` VP+LVN (`NQ=F` `PF 0.12–0.47`), NSE Equities (`1h` `SBIN PF 1.58`, unleveraged `~14.6%/yr`), and standard Index/Commodity Futures breakouts (weaker than existing bots).
+  - Deployed **3 new small-capital paper bots:** `btc-4h-squeeze-paper` (`BTCUSDT 4h`, `PF 1.31`), `nifty-orb-st-paper` (`5m ORB 30m + ST`, `PF 1.10`, `DD ₹17.3k`), `nifty-ic-paper` (Weekly Iron Condor), plus **`mnq-15m-airenko-paper`** (`NQ=F 15m`: `Book A 0.12%/Cap 0.40%` `PF 1.65` & `Book B 0.20%/Cap 0.40%` `PF 1.76`, `+$11,433` in 60d for future US prop-firm evaluation).
