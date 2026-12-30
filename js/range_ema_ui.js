@@ -6244,7 +6244,14 @@ const RangeEmaUI = {
     const now = Date.now();
     if (!this._renkoBotCache || now - this._renkoBotCache.ts > 10000) {
       try {
-        const res = await fetch('/api/bots/renko-status');
+        let botBase = '';
+        try { botBase = localStorage.getItem('trade_bot_url') || ''; } catch (_) {}
+        if (!botBase && typeof CONFIG !== 'undefined') {
+          botBase = CONFIG.market?.proxyBaseUrl || CONFIG.trade?.botBaseUrl || '';
+        }
+        botBase = String(botBase || '').replace(/\/$/, '');
+        const url = botBase ? `${botBase}/api/bots/renko-status` : '/api/bots/renko-status';
+        const res = await fetch(url, { cache: 'no-store' });
         if (res.ok) {
           const data = await res.json();
           this._renkoBotCache = { ts: now, bots: data?.bots || {} };
