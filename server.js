@@ -302,6 +302,34 @@ app.get('/api/bots/crypto-status', (req, res) => {
   });
 });
 
+app.get('/api/bots/renko-status', (req, res) => {
+  const readRenko = (file) => {
+    try {
+      const p = path.join(__dirname, 'bots', file);
+      if (!fs.existsSync(p)) return null;
+      const s = JSON.parse(fs.readFileSync(p, 'utf8'));
+      return {
+        symbol: s.symbol,
+        tf: s.tf,
+        lastTrend: s.lastTrend,
+        lastSupertrend: s.lastSupertrend,
+        lastClosePx: s.lastClosePx,
+        lastBarIso: s.lastBarIso,
+        modeBPos: s.modeB?.pos ? { side: s.modeB.pos.side, entryIdx: s.modeB.pos.entryIdx, live: !!s.modeB.pos.liveOrderPlaced } : null,
+      };
+    } catch (_) {
+      return null;
+    }
+  };
+  res.json({
+    ok: true,
+    bots: {
+      NIFTY: readRenko('state_ai_renko_st.json'),
+      SENSEX: readRenko('state_ai_renko_sensex_st.json'),
+    },
+  });
+});
+
 app.get('/api/trade/futures/positions', async (req, res) => {
   if (!requireTradeSecret(req, res)) return;
   try {

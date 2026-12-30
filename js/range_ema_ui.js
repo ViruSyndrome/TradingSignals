@@ -6155,6 +6155,7 @@ const RangeEmaUI = {
       } else {
         elParamBadge.style.display = 'none';
       }
+      this._updateRenkoFlipBadge(elParamBadge, inst?.id, lastPx);
     }
     this._chart.$rbManualY = savedManualY;
     this._chart.$rbNearLevels = rawNearLevels;
@@ -6219,6 +6220,70 @@ const RangeEmaUI = {
       this._chartRo = new ResizeObserver(() => settle());
       this._chartRo.observe(box);
     }
+  },
+
+  async _updateRenkoFlipBadge(anchorEl, instId, liveSpot) {
+    const sym = String(instId || '').toUpperCase();
+    let badge = document.getElementById('rbRenkoFlipBadge');
+    if (!badge && anchorEl?.parentElement) {
+      badge = document.createElement('span');
+      badge.id = 'rbRenkoFlipBadge';
+      badge.style.cssText = 'display:none;margin-left:6px;padding:3px 8px;border-radius:6px;font-size:11px;font-weight:600;vertical-align:middle;';
+      anchorEl.parentElement.insertBefore(badge, anchorEl.nextSibling);
+    }
+    if (!badge) return;
+    if (sym !== 'NIFTY' && sym !== 'SENSEX') {
+      badge.style.display = 'none';
+      return;
+    }
+
+    const now = Date.now();
+    if (!this._renkoBotCache || now - this._renkoBotCache.ts > 10000) {
+      try {
+        const res = await fetch('/api/bots/renko-status');
+        if (res.ok) {
+          const data = await res.json();
+          this._renkoBotCache = { ts: now, bots: data?.bots || {} };
+        }
+      } catch (_) {}
+    }
+
+    const info = this._renkoBotCache?.bots?.[sym];
+    if (!info || !(info.lastSupertrend > 0)) {
+      badge.style.display = 'none';
+      return;
+    }
+
+    const spot = Number(liveSpot) > 0 ? Number(liveSpot) : Number(info.lastClosePx || 0);
+    const st = Number(info.lastSupertrend);
+    const isLong = info.lastTrend === 1;
+    const distPts = isLong ? (spot - st) : (st - spot);
+    const distPct = spot > 0 ? (Math.abs(distPts) / spot) * 100 : 0;
+    const nearFlip = distPct <= 0.15;
+    const dirLabel = isLong ? 'LONG' : 'SHORT';
+    const nextDir = isLong ? 'SHORT' : 'LONG';
+
+    badge.style.display = 'inline-block';
+    badge.style.background = nearFlip ? 'rgba(245,158,11,0.22)' : (isLong ? 'rgba(34,197,94,0.14)' : 'rgba(239,68,68,0.14)');
+    badge.style.border = `1px solid ${nearFlip ? 'rgba(245,158,11,0.75)' : (isLong ? 'rgba(34,197,94,0.45)' : 'rgba(239,68,68,0.45)')}`;
+    badge.style.color = nearFlip ? '#fbbf24' : (isLong ? '#4ade80' : '#f87171');
+    badge.textContent = `${nearFlip ? '⚠️ NEAR FLIP' : '🔄 AI Renko 15m'}: ${dirLabel} · Flip→${nextDir} @ ${st.toFixed(1)} (${distPts >= 0 ? '' : '-'}${Math.abs(distPts).toFixed(1)}p / ${distPct.toFixed(2)}%)`;
+    badge.title = `Live bot state (${info.lastBarIso || ''}) vs current Spot ${spot.toFixed(1)}`;
+
+    // Browser notification on near-flip (<=0.15%, 15m cooldown) or trend flip
+    this._renkoAlertMeta = this._renkoAlertMeta || {};
+    const prevMeta = this._renkoAlertMeta[sym];
+    const alertsOk = typeof DeskAlerts !== 'undefined' && DeskAlerts.enabled() && typeof Notification !== 'undefined' && Notification.permission === 'granted';
+    if (alertsOk) {
+      if (prevMeta && prevMeta.trend !== info.lastTrend) {
+        new Notification(`🔄 ${sym} AI Renko 15m FLIPPED ${dirLabel}!`, { body: `Spot ${spot.toFixed(1)} | ST @ ${st.toFixed(1)}` });
+      } else if (nearFlip && (!prevMeta?.nearAt || now - prevMeta.nearAt > 900000)) {
+        new Notification(`⚠️ ${sym} AI Renko Near Flip→${nextDir}`, { body: `${Math.abs(distPts).toFixed(1)}p (${distPct.toFixed(2)}%) away · ST @ ${st.toFixed(1)}` });
+        this._renkoAlertMeta[sym] = { trend: info.lastTrend, nearAt: now };
+        return;
+      }
+    }
+    this._renkoAlertMeta[sym] = { trend: info.lastTrend, nearAt: prevMeta?.nearAt || 0 };
   },
 };
 
