@@ -6239,8 +6239,8 @@ const RangeEmaUI = {
         if (!Number.isFinite(y) || y < area.top || y > area.bottom) return;
 
         const ctx = chart.ctx;
-        const color = info.nearFlip ? '#fbbf24' : (info.isLong ? '#4ade80' : '#f87171');
-        const label = `ST ${info.price.toFixed(1)}`;
+        const color = info.nearFlip ? '#f59e0b' : '#facc15';
+        const label = `AI ST ${info.price.toFixed(1)}`;
         ctx.save();
         ctx.strokeStyle = color;
         ctx.lineWidth = 1.4;
