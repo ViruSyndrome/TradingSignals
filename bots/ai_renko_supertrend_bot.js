@@ -43,6 +43,9 @@ const MODE_B_LOCK_PCT = Number(process.env.AI_RENKO_LOCK_FLOOR_PCT || 0);
 const MODE_B_CAP_SL_RAW = Number(process.env.AI_RENKO_B_CAP_SL || 0);
 const MODE_B_CAP_SL_PTS = MODE_B_CAP_SL_RAW > 0 ? MODE_B_CAP_SL_RAW : Infinity;
 const MODE_B_CAP_SL_PCT = Number(process.env.AI_RENKO_B_CAP_SL_PCT || 0);
+const MODE_B_ST_STRETCH_PCT = Math.max(0, Number(process.env.AI_RENKO_B_ST_STRETCH_PCT || 0));
+const MODE_B_TRAIL_KEEP = Math.min(0.98, Math.max(0.1, Number(process.env.AI_RENKO_B_TRAIL_KEEP || 0.90)));
+const MODE_B_TRAIL_BUF = Math.max(0, Number(process.env.AI_RENKO_B_TRAIL_BUF || 20));
 const MODE_B_EMA_LEN = Math.max(0, Number(process.env.AI_RENKO_B_EMA_LEN || 0));
 const MODE_C_EMA_LEN = Math.max(0, Number(process.env.AI_RENKO_C_EMA_LEN || 0));
 
@@ -331,9 +334,11 @@ function resolveModeThresholds(cfg, entryIdx) {
 const PROTECTED_MODES = [
   {
     key: 'modeB',
-    tag: '[MODE B - 70% WR Lock]',
-    lockTag: '[MODE B - Profit Lock]',
-    entryLabel: `Mode B (+${MODE_B_TRIGGER_PTS}p -> +${MODE_B_LOCK_PTS}p${Number.isFinite(MODE_B_CAP_SL_PTS) ? `, Cap -${MODE_B_CAP_SL_PTS}p` : ''})`,
+    tag: MODE_B_ST_STRETCH_PCT > 0 ? `[MODE B - ST>=${MODE_B_ST_STRETCH_PCT}% Trail]` : '[MODE B - 70% WR Lock]',
+    lockTag: MODE_B_ST_STRETCH_PCT > 0 ? '[MODE B - ST-Stretch Trail]' : '[MODE B - Profit Lock]',
+    entryLabel: MODE_B_ST_STRETCH_PCT > 0
+      ? `Mode B (ST>=${MODE_B_ST_STRETCH_PCT}% -> Trail ${Math.round(MODE_B_TRAIL_KEEP * 100)}% MFE, min ${MODE_B_TRAIL_BUF}p buf${Number.isFinite(MODE_B_CAP_SL_PTS) ? `, Cap -${MODE_B_CAP_SL_PTS}p` : ''})`
+      : `Mode B (+${MODE_B_TRIGGER_PTS}p -> +${MODE_B_LOCK_PTS}p${Number.isFinite(MODE_B_CAP_SL_PTS) ? `, Cap -${MODE_B_CAP_SL_PTS}p` : ''})`,
     trig: MODE_B_TRIGGER_PTS,
     floor: MODE_B_LOCK_PTS,
     trigPct: MODE_B_TRIGGER_PCT,
@@ -503,10 +508,12 @@ function updateModeAtrTrail(th, pos, atrPx) {
   return !wasArmed && pos.atrTrailFloor != null;
 }
 
-async function advanceModeProtections(cfg, pos, highPx, lowPx, atrPx, nowMs, tagPrefix) {
+async function advanceModeProtections(cfg, pos, highPx, lowPx, atrPx, nowMs, tagPrefix, stPx) {
   const th = resolveModeThresholds(cfg, pos.entryIdx);
   const canPing = !OFFLINE && (!TG_MODE_C_ONLY || cfg.key === LIVE_MODE);
-  if (!pos.locked) {
+  const useStStretch = cfg.key === 'modeB' && MODE_B_ST_STRETCH_PCT > 0;
+  if (stPx > 0) pos.lastSt = stPx;
+  if (!useStStretch && !pos.locked) {
     const triggered = pos.side === 'LONG' ? highPx >= pos.entryIdx + th.trig : lowPx <= pos.entryIdx - th.trig;
     if (triggered) {
       pos.locked = true;
@@ -520,6 +527,25 @@ async function advanceModeProtections(cfg, pos, highPx, lowPx, atrPx, nowMs, tag
     }
   }
   const s3Armed = updateModeStage3(th, pos, highPx, lowPx);
+  if (useStStretch && pos.peakFavPts > 0) {
+    const refPx = pos.side === 'LONG' ? highPx : lowPx;
+    const distPct = pos.lastSt > 0 && refPx > 0 ? (Math.abs(refPx - pos.lastSt) / refPx) * 100 : 0;
+    const wasArmed = Boolean(pos.stStretchArmed);
+    if (!wasArmed && distPct >= MODE_B_ST_STRETCH_PCT) {
+      pos.stStretchArmed = true;
+    }
+    if (pos.stStretchArmed) {
+      const keepPts = Math.max(0, Math.min(pos.peakFavPts * MODE_B_TRAIL_KEEP, pos.peakFavPts - MODE_B_TRAIL_BUF));
+      const cand = +(pos.side === 'LONG' ? pos.entryIdx + keepPts : pos.entryIdx - keepPts).toFixed(2);
+      pos.stStretchFloor = ratchetFloor(pos.stStretchFloor, cand, pos.side);
+      if (!wasArmed && canPing) {
+        await notify(
+          `🎯 ${cfg.lockTag}${tagPrefix} ${SYM} ${TF} ${pos.side} stretched ${distPct.toFixed(2)}% from ST!\n` +
+          `Trailing ${Math.round(MODE_B_TRAIL_KEEP * 100)}% MFE (min ${MODE_B_TRAIL_BUF}p buf) → Floor ${pos.stStretchFloor} (+${keepPts.toFixed(1)}p)`
+        );
+      }
+    }
+  }
   if (updateModeThetaGuard(th, pos, nowMs) && canPing) {
     await notify(
       `⏱️ [MODE C - Theta Guard] ${SYM} held >=${th.thetaHrs}h → Floor raised to ${pos.lockPrice} (+${th.thetaFloorPts}p)`
@@ -650,6 +676,9 @@ async function checkModeCLiveIntrabar(activeDhan, botState) {
         exitPx = spot;
         reason = 'PROFIT_LOCK_LTP';
       }
+    } else if (hitFloor(spot, pos.stStretchFloor, pos.side)) {
+      exitPx = spot;
+      reason = 'ST_STRETCH_TRAIL_LTP';
     } else if (hitFloor(spot, pos.stage3Floor, pos.side)) {
       exitPx = spot;
       reason = 'STAGE3_TRAIL_LTP';
@@ -670,10 +699,10 @@ async function checkModeCLiveIntrabar(activeDhan, botState) {
       return true;
     }
 
-    const beforeSig = `${pos.locked}|${pos.lockPrice}|${pos.peakFavPts}|${pos.atrTrailFloor}|${pos.stage3Floor}|${pos.thetaBoosted}`;
+    const beforeSig = `${pos.locked}|${pos.lockPrice}|${pos.peakFavPts}|${pos.stStretchFloor}|${pos.atrTrailFloor}|${pos.stage3Floor}|${pos.thetaBoosted}`;
     const intrabarTag = pos.liveOrderPlaced ? ' LIVE INTRABAR' : ' (PAPER) INTRABAR';
-    await advanceModeProtections(cfg, pos, spot, spot, pos.lastAtr || (SYM === 'SENSEX' ? 115 : 35), Date.now(), intrabarTag);
-    const afterSig = `${pos.locked}|${pos.lockPrice}|${pos.peakFavPts}|${pos.atrTrailFloor}|${pos.stage3Floor}|${pos.thetaBoosted}`;
+    await advanceModeProtections(cfg, pos, spot, spot, pos.lastAtr || (SYM === 'SENSEX' ? 115 : 35), Date.now(), intrabarTag, pos.lastSt);
+    const afterSig = `${pos.locked}|${pos.lockPrice}|${pos.peakFavPts}|${pos.stStretchFloor}|${pos.atrTrailFloor}|${pos.stage3Floor}|${pos.thetaBoosted}`;
     return beforeSig !== afterSig;
   } finally {
     intrabarBusy = false;
@@ -703,6 +732,14 @@ async function processProtectedModeBar(cfg, book, bar, sig, activeDhan) {
         exitPx = pos.lockPrice;
         reason = 'PROFIT_LOCK';
       }
+    }
+  }
+
+  if (exitPx === null && pos.stStretchFloor != null) {
+    const trigPx = pos.side === 'LONG' ? bar.l : bar.h;
+    if (hitFloor(trigPx, pos.stStretchFloor, pos.side)) {
+      exitPx = pos.stStretchFloor;
+      reason = 'ST_STRETCH_TRAIL';
     }
   }
 
@@ -754,7 +791,7 @@ async function processProtectedModeBar(cfg, book, bar, sig, activeDhan) {
   }
 
   pos.lastAtr = +(sig.atr || pos.lastAtr || (SYM === 'SENSEX' ? 115 : 35)).toFixed(2);
-  await advanceModeProtections(cfg, pos, bar.h, bar.l, pos.lastAtr, bar.t, '');
+  await advanceModeProtections(cfg, pos, bar.h, bar.l, pos.lastAtr, bar.t, '', sig.supertrend);
 }
 
 async function scanOnce(dhan, botState) {
