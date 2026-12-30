@@ -1,4 +1,4 @@
-const CACHE_NAME = 'trendrunner-cache-v297';
+const CACHE_NAME = 'trendrunner-cache-v298';
 
 self.addEventListener('message', event => {
   if (event.data?.type === 'SKIP_WAITING') self.skipWaiting();
@@ -90,6 +90,7 @@ self.addEventListener('fetch', event => {
     return;
   }
   if (reqUrl.origin !== self.location.origin) return;
+  if (reqUrl.pathname.startsWith('/api/')) return;
 
   event.respondWith(
     fetch(event.request, { cache: 'no-store' })
