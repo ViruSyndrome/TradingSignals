@@ -3549,10 +3549,68 @@ body.redbar-only .site-footer-copyright {
   }
   .rb-chart-legend {
     display: flex;
-    gap: 6px 10px;
+    gap: 6px;
     font-size: 10px;
     margin-bottom: 6px;
     flex-wrap: wrap;
+  }
+  .rb-chart-legend .lg {
+    display: none;
+  }
+  .rb-status-pills {
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .rb-param-badge,
+  .rb-renko-flip-badge {
+    width: 100%;
+    box-sizing: border-box;
+    font-size: 10.5px;
+    line-height: 1.35;
+    padding: 4px 8px;
+    white-space: normal;
+  }
+  .rb-shakti-matrix {
+    display: none !important;
+  }
+  .rb-floating-dpad {
+    transform: scale(0.8);
+    transform-origin: bottom left;
+    bottom: 8px;
+    left: 8px;
+  }
+  .rb-inst-tabs {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    gap: 6px;
+    margin-bottom: 8px;
+    padding-bottom: 2px;
+  }
+  .rb-inst-tabs::-webkit-scrollbar {
+    display: none;
+  }
+  .rb-inst-btn {
+    flex: 0 0 auto;
+    padding: 5px 10px;
+    min-height: 32px;
+    font-size: 11.5px;
+    white-space: nowrap;
+  }
+  .rb-prime-beacon-strip {
+    padding: 5px 8px;
+    gap: 4px 6px;
+    font-size: 10.5px;
+    margin: 0 0 6px;
+  }
+  .rb-prime-pill {
+    font-size: 10px;
+    padding: 2px 7px;
+    white-space: normal;
+    line-height: 1.3;
   }
   .rb-chart-legend #rbCandleInfo {
     width: 100%;
@@ -3611,7 +3669,56 @@ html.is-phone .sidebar {
 html.is-phone .sidebar.open { left: 0 !important; }
 html.is-phone .main-content { margin-left: 0 !important; }
 html.is-phone .mobile-close-btn { display: flex; }
-html.is-phone .rb-chart-legend .rb-lg-desk { display: none; }
+html.is-phone .rb-chart-legend .rb-lg-desk,
+html.is-phone .rb-chart-legend .lg { display: none; }
+html.is-phone .rb-status-pills {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+html.is-phone .rb-param-badge,
+html.is-phone .rb-renko-flip-badge {
+  width: 100%;
+  box-sizing: border-box;
+  font-size: 10.5px;
+  line-height: 1.35;
+  padding: 4px 8px;
+  white-space: normal;
+}
+html.is-phone .rb-shakti-matrix {
+  display: none !important;
+}
+html.is-phone .rb-inst-tabs {
+  flex-wrap: nowrap !important;
+  overflow-x: auto !important;
+  -webkit-overflow-scrolling: touch !important;
+  scrollbar-width: none !important;
+  gap: 6px !important;
+  margin-bottom: 8px !important;
+}
+html.is-phone .rb-inst-tabs::-webkit-scrollbar {
+  display: none !important;
+}
+html.is-phone .rb-inst-btn {
+  flex: 0 0 auto !important;
+  padding: 5px 10px !important;
+  min-height: 32px !important;
+  font-size: 11.5px !important;
+  white-space: nowrap !important;
+}
+html.is-phone .rb-prime-beacon-strip {
+  padding: 5px 8px !important;
+  gap: 4px 6px !important;
+  font-size: 10.5px !important;
+  margin: 0 0 6px !important;
+}
+html.is-phone .rb-prime-pill {
+  font-size: 10px !important;
+  padding: 2px 7px !important;
+  white-space: normal !important;
+  line-height: 1.3 !important;
+}
 html.is-phone .rb-action {
   flex-direction: column;
   margin-bottom: 10px;
@@ -4112,5 +4219,41 @@ html.is-phone body.redbar-only #rangeEmaDesk {
     grid-template-columns: 1fr;
     gap: 8px;
   }
+}
+
+.rb-status-pills {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.rb-param-badge {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-weight: 700;
+  font-size: 10.5px;
+  line-height: 1.35;
+}
+.rb-renko-flip-badge {
+  padding: 2px 8px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+.rb-shakti-matrix {
+  position: absolute;
+  top: 10px;
+  right: 74px;
+  z-index: 15;
+  background: rgba(15, 23, 42, 0.86);
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  border-radius: 6px;
+  padding: 4px 7px;
+  font-size: 10px;
+  line-height: 1.45;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  pointer-events: none;
+  backdrop-filter: blur(6px);
 }
 

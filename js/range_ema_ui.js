@@ -2327,17 +2327,20 @@ const RangeEmaUI = {
           ${this.activeTf() === '30m' ? '<span class="lg ema5" style="color:#c084fc;"><i style="display:inline-block;width:10px;height:2px;background:#c084fc;vertical-align:middle;margin-right:4px;"></i>EMA 5 (stretch guide)</span>' : ''}
           <span class="lg ema30">EMA ${c.emaSlow || 30} (Green/Red)</span>
           <span class="lg" style="color:#f8fafc;"><i style="display:inline-block;width:10px;height:6px;background:rgba(255,255,255,0.16);border-top:1.5px solid rgba(255,255,255,0.85);border-bottom:1.5px solid rgba(255,255,255,0.85);vertical-align:middle;margin-right:4px;"></i>Vol Band ±1.5×ATR</span>
-          <span id="rbParamshaktiBadge" class="lg" style="display:none;padding:1px 7px;border-radius:999px;font-weight:700;font-size:10.5px;"></span>
           <span class="lg stop" title="Strategy First-Red candle High/Low">${o.chartFirstRedLabel || o.firstRedLabel || '1H'} Red Bar H/L</span>
           <span class="lg sess-london rb-lg-desk" title="Vertical dashed lines mark Asia, London, and NY session opens">Session opens</span>
           <span class="lg rb-lg-desk" style="border-left:3px solid #ef4444; color:#94a3b8; padding-left:4px;" title="Previous sessions' First Red Bars — hover on chart to inspect prior Red Bar H/50%/L">Prev Red Bar (hover)</span>
+          <div class="rb-status-pills">
+            <span id="rbParamshaktiBadge" class="rb-param-badge" style="display:none;"></span>
+            <span id="rbRenkoFlipBadge" class="rb-renko-flip-badge" style="display:none;"></span>
+          </div>
           <span id="rbCandleInfo" style="margin-left:auto; font-weight:600; font-size:11.5px; color:#cbd5e1;"></span>
         </div>
         <p class="rb-zoom-hint">Drag chart to pan · Drag Y (price) or X (time) axis to scale · Double-click axis to reset · Wheel zooms time · Click &ldquo;History · ⏭ Live&rdquo; if scrolled back</p>
         <div class="rb-chart-box">
           <canvas id="redBarChart" aria-label="TrendRunner Desk chart"></canvas>
           <button type="button" id="rbJumpLatest" title="Jump back to latest live candle" style="display:none; position:absolute; top:10px; left:14px; z-index:16; align-items:center; gap:5px; padding:4px 10px; font-size:11px; font-weight:700; color:#e0f2fe; background:rgba(14,165,233,0.22); border:1px solid rgba(56,189,248,0.65); border-radius:999px; cursor:pointer; backdrop-filter:blur(6px);">History · ⏭ Live</button>
-          <div id="rbShaktiMatrix" style="display:none; position:absolute; top:10px; right:74px; z-index:15; background:rgba(15,23,42,0.86); border:1px solid rgba(148,163,184,0.28); border-radius:6px; padding:4px 7px; font-size:10px; line-height:1.45; font-family:ui-monospace,SFMono-Regular,Menlo,monospace; pointer-events:none; backdrop-filter:blur(6px);"></div>
+          <div id="rbShaktiMatrix" class="rb-shakti-matrix" style="display:none;"></div>
           <div class="rb-floating-dpad${localStorage.getItem('trendrunner_dpad_side') !== 'right' ? ' is-left' : ''}" id="rbFloatingDpad" aria-label="Chart navigation">
             <div class="rb-dpad-grip" id="rbDpadGrip" title="Drag to move D-Pad anywhere on chart · Double-click or tap ⇄ to snap Left/Right">
               <span class="rb-dpad-dots">⠿</span>
@@ -6228,7 +6231,8 @@ const RangeEmaUI = {
     if (!badge && anchorEl?.parentElement) {
       badge = document.createElement('span');
       badge.id = 'rbRenkoFlipBadge';
-      badge.style.cssText = 'display:none;margin-left:6px;padding:3px 8px;border-radius:6px;font-size:11px;font-weight:600;vertical-align:middle;';
+      badge.className = 'rb-renko-flip-badge';
+      badge.style.display = 'none';
       anchorEl.parentElement.insertBefore(badge, anchorEl.nextSibling);
     }
     if (!badge) return;
@@ -6267,7 +6271,7 @@ const RangeEmaUI = {
     badge.style.background = nearFlip ? 'rgba(245,158,11,0.22)' : (isLong ? 'rgba(34,197,94,0.14)' : 'rgba(239,68,68,0.14)');
     badge.style.border = `1px solid ${nearFlip ? 'rgba(245,158,11,0.75)' : (isLong ? 'rgba(34,197,94,0.45)' : 'rgba(239,68,68,0.45)')}`;
     badge.style.color = nearFlip ? '#fbbf24' : (isLong ? '#4ade80' : '#f87171');
-    badge.textContent = `${nearFlip ? '⚠️ NEAR FLIP' : '🔄 AI Renko 15m'}: ${dirLabel} · Flip→${nextDir} @ ${st.toFixed(1)} (${distPts >= 0 ? '' : '-'}${Math.abs(distPts).toFixed(1)}p / ${distPct.toFixed(2)}%)`;
+    badge.textContent = `${nearFlip ? '⚠️ NEAR FLIP' : '🔄 Renko 15m'}: ${dirLabel} · Flip→${nextDir} @ ${st.toFixed(1)} (${distPts >= 0 ? '' : '-'}${Math.abs(distPts).toFixed(1)}p / ${distPct.toFixed(2)}%)`;
     badge.title = `Live bot state (${info.lastBarIso || ''}) vs current Spot ${spot.toFixed(1)}`;
 
     // Browser notification on near-flip (<=0.15%, 15m cooldown) or trend flip
