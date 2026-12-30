@@ -572,7 +572,8 @@ async function executeOptionSwingOrder(dhan, {
   }
   if (txType === 'BUY' && estPremium > 0) {
     const avail = await getAvailableBalance(dhan);
-    const needed = +(estPremium * qty * 1.03).toFixed(2);
+    // Dhan converts MARKET option orders to ~10% buffered LIMIT protection, so require 1.12x headroom
+    const needed = +(estPremium * qty * 1.12).toFixed(2);
     if (avail !== null && avail < needed) {
       return { skipped: true, reason: 'INSUFFICIENT_FUNDS', avail, needed, txType, qty, lots };
     }
@@ -658,6 +659,33 @@ async function executeOptionSwingOrder(dhan, {
         simulated: false,
         placed: false,
         reason: ord?.omsErrorDescription || `EXIT_${st}`,
+        orderId: finalOrderId,
+        txType,
+        qty,
+        lots,
+      };
+    }
+    return {
+      simulated: false,
+      placed: true,
+      filled: st === 'TRADED',
+      fillPrice: Number(ord?.averageTradedPrice || 0) || null,
+      orderId: finalOrderId,
+      raw: res,
+      txType,
+      qty,
+      lots,
+    };
+  }
+
+  if (txType === 'BUY' && finalOrderId && typeof dhan.getOrderById === 'function') {
+    const ord = await pollOrderFill(finalOrderId, 2, 700);
+    const st = String(ord?.orderStatus || '').toUpperCase();
+    if (st === 'REJECTED' || st === 'CANCELLED') {
+      return {
+        simulated: false,
+        placed: false,
+        reason: ord?.omsErrorDescription || `BUY_${st}`,
         orderId: finalOrderId,
         txType,
         qty,
