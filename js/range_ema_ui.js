@@ -5322,6 +5322,7 @@ const RangeEmaUI = {
         this._candlePlugin(),
         this._sessionPlugin(),
         this._levelTagsPlugin(),
+        this._renkoStPlugin(),
       ],
       options: {
         responsive: true,
@@ -6225,6 +6226,57 @@ const RangeEmaUI = {
     }
   },
 
+  _renkoStPlugin() {
+    return {
+      id: 'rbRenkoStLine',
+      afterDatasetsDraw: (chart) => {
+        const info = chart.$rbRenkoStLevel;
+        if (!info || !(info.price > 0)) return;
+        const yScale = chart.scales?.y;
+        const area = chart.chartArea;
+        if (!yScale || !area) return;
+        const y = yScale.getPixelForValue(info.price);
+        if (!Number.isFinite(y) || y < area.top || y > area.bottom) return;
+
+        const ctx = chart.ctx;
+        const color = info.nearFlip ? '#fbbf24' : (info.isLong ? '#4ade80' : '#f87171');
+        const label = `ST ${info.price.toFixed(1)}`;
+        ctx.save();
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 1.4;
+        ctx.setLineDash([6, 4]);
+        ctx.beginPath();
+        ctx.moveTo(area.left, y);
+        ctx.lineTo(area.right, y);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        ctx.font = '700 10px Inter, system-ui, sans-serif';
+        const tw = ctx.measureText(label).width;
+        const boxW = tw + 10;
+        const boxH = 16;
+        const bx = area.right - boxW - 6;
+        const by = Math.max(area.top + 2, Math.min(area.bottom - boxH - 2, y - boxH / 2));
+
+        ctx.fillStyle = '#0b1120';
+        ctx.beginPath();
+        if (typeof ctx.roundRect === 'function') ctx.roundRect(bx, by, boxW, boxH, 4);
+        else ctx.rect(bx, by, boxW, boxH);
+        ctx.fill();
+
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 1;
+        ctx.stroke();
+
+        ctx.fillStyle = color;
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(label, bx + 5, by + boxH / 2);
+        ctx.restore();
+      },
+    };
+  },
+
   async _updateRenkoFlipBadge(anchorEl, instId, liveSpot) {
     const sym = String(instId || '').toUpperCase();
     let badge = document.getElementById('rbRenkoFlipBadge');
@@ -6280,6 +6332,13 @@ const RangeEmaUI = {
     badge.style.color = nearFlip ? '#fbbf24' : (isLong ? '#4ade80' : '#f87171');
     badge.textContent = `${nearFlip ? '⚠️ NEAR FLIP' : '🔄 Renko 15m'}: ${dirLabel} · Flip→${nextDir} @ ${st.toFixed(1)} (${distPts >= 0 ? '' : '-'}${Math.abs(distPts).toFixed(1)}p / ${distPct.toFixed(2)}%)`;
     badge.title = `Live bot state (${info.lastBarIso || ''}) vs current Spot ${spot.toFixed(1)}`;
+    if (this._chart) {
+      const prevSt = this._chart.$rbRenkoStLevel;
+      this._chart.$rbRenkoStLevel = { price: st, isLong, nearFlip };
+      if (!prevSt || prevSt.price !== st || prevSt.isLong !== isLong || prevSt.nearFlip !== nearFlip) {
+        try { this._chart.draw(); } catch (_) {}
+      }
+    }
 
     // Browser notification on near-flip (<=0.15%, 15m cooldown) or trend flip
     this._renkoAlertMeta = this._renkoAlertMeta || {};
