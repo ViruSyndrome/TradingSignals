@@ -110,3 +110,11 @@ Never flip a bot or new strategy mode to live execution without completing **all
 3. Upload changed files to Oracle VM via `scp -i C:/Users/Vinod/.ssh/oracle-bot.key ... ubuntu@144.24.135.68:/home/ubuntu/Trading/...`.
 4. Reload affected PM2 apps (`pm2 startOrRestart bots/ecosystem.tracks.config.js --only <app> --update-env && pm2 save`) and inspect `pm2 logs <app> --lines 10 --nostream`.
 5. Never change strategy parameters without first backtesting on real cached data in `.cache_desk/` (`NIFTY_5m/15m.json`, `SENSEX_5m/15m.json`) or `.cache_binance_um/`.
+
+---
+
+## 5. Trading Playbook & Compounding Principles
+- **Match Instrument to Strategy:** Zero-theta instruments (`MNQ` futures, `ETH 4h` / `BTC 1h` perps, Indian Futures) are structurally superior for trend-following. Never swing `ATM`/`OTM` options multi-day; use `ITM1` (`8–16 DTE` `< ₹30k`) or `ITM2` (`15–25 DTE` `₹30k+`) with `ST-Stretch` exits.
+- **Optimize for Asymmetry, Not Win Rate:** High WR from early `+25p` locks loses to theta & fees (`₹4.5k/yr` on `ITM1`), whereas `ST-Stretch` (`50%` WR, capped downside, wide runner) nets `₹1.05L–₹2.29L/yr` per lot.
+- **Price Friction First:** Always include theta, brokerage/STT, slippage, and noise trail buffers (`20p–25p`) before going live; judge any system over **30–50+ trades**, not 2–3 trades.
+- **Allocation & Scaling:** Keep **80% systematic** (`ai-renko-nifty-live`, plus `SENSEX` / `MNQ` once funded), **20% cash buffer**, and **manual trades strictly protected** by `manual-binance-manager` / hard SL. Scale from `₹30k` (`1 lot NIFTY ITM2`) → `₹1L+` (`2 lots` or `NIFTY + SENSEX`) → US Prop (`$100k–$150k` `MNQ 15m`) to reach `₹2L+/month` without needing `₹15L+` in Indian margin.
