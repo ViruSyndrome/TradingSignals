@@ -414,5 +414,14 @@ module.exports = {
         NOTIFY_TELEGRAM: 'true',
       },
     },
+    {
+      name: 'mnq-15m-nyorb-paper',
+      script: './bots/mnq_15m_nyorb_paper_bot.js',
+      cwd: '.',
+      env: {
+        MNQ_ORB_POLL_MS: '120000',
+        NOTIFY_TELEGRAM: 'true',
+      },
+    },
   ],
 };
