@@ -46,6 +46,8 @@ const MODE_B_CAP_SL_PCT = Number(process.env.AI_RENKO_B_CAP_SL_PCT || 0);
 const MODE_B_ST_STRETCH_PCT = Math.max(0, Number(process.env.AI_RENKO_B_ST_STRETCH_PCT || 0));
 const MODE_B_TRAIL_KEEP = Math.min(0.98, Math.max(0.1, Number(process.env.AI_RENKO_B_TRAIL_KEEP || 0.90)));
 const MODE_B_TRAIL_BUF = Math.max(0, Number(process.env.AI_RENKO_B_TRAIL_BUF || 20));
+const MODE_B_SAFE_TRIG_PTS = Math.max(0, Number(process.env.AI_RENKO_B_SAFE_TRIG_PTS || 0));
+const MODE_B_SAFE_FLOOR_PTS = Math.max(0, Number(process.env.AI_RENKO_B_SAFE_FLOOR_PTS || 0));
 const MODE_B_EMA_LEN = Math.max(0, Number(process.env.AI_RENKO_B_EMA_LEN || 0));
 const MODE_C_EMA_LEN = Math.max(0, Number(process.env.AI_RENKO_C_EMA_LEN || 0));
 
@@ -527,6 +529,16 @@ async function advanceModeProtections(cfg, pos, highPx, lowPx, atrPx, nowMs, tag
     }
   }
   const s3Armed = updateModeStage3(th, pos, highPx, lowPx);
+  if (cfg.key === 'modeB' && MODE_B_SAFE_TRIG_PTS > 0 && pos.peakFavPts >= MODE_B_SAFE_TRIG_PTS && !pos.safeFloorArmed) {
+    pos.safeFloorArmed = true;
+    const safeCand = +(pos.side === 'LONG' ? pos.entryIdx + MODE_B_SAFE_FLOOR_PTS : pos.entryIdx - MODE_B_SAFE_FLOOR_PTS).toFixed(2);
+    pos.stStretchFloor = ratchetFloor(pos.stStretchFloor, safeCand, pos.side);
+    if (canPing) {
+      await notify(
+        `🛡️ ${cfg.lockTag}${tagPrefix} ${SYM} ${TF} ${pos.side} hit +${MODE_B_SAFE_TRIG_PTS}p → Safety Floor +${MODE_B_SAFE_FLOOR_PTS}p (${pos.stStretchFloor})`
+      );
+    }
+  }
   if (useStStretch && pos.peakFavPts > 0) {
     const refPx = pos.side === 'LONG' ? highPx : lowPx;
     const distPct = pos.lastSt > 0 && refPx > 0 ? (Math.abs(refPx - pos.lastSt) / refPx) * 100 : 0;
