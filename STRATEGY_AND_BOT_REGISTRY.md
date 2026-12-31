@@ -50,6 +50,8 @@
 | **SENSEX `15m`** | AI Renko `(14,3)` Brick `0.15%` (`ST>=0.75%` Trail) | `2 yr` (`12,436` bars) | 311 | 49.2% | `2.43` Idx / `1.36` Opt | `+₹2.31L` Opt | `₹53.6k` | `ai-renko-sensex-live` (Paper) |
 | **MNQ `15m`** | NY-Open `30m` ORB (`09:30–10:00 ET`) + `EMA 50` (`1.5R TP`, `15:45 ET` EOD) | `60d` (`4,412` bars) | 40 | 57.5% | `1.53` | `+6.4%` | `2.7%` | `mnq-15m-nyorb-paper` (Paper) |
 | **MNQ `15m`** | AI Renko `(14,3)` Brick `0.20%`, `Cap -0.40%` (Zero-theta) | `60d` (`4,412` bars) | 101 | 30.7% | `1.61` | `+16.49%` | `6.42%` | `mnq-15m-airenko-paper` (Paper) |
+| **NIFTY BTST** | EOD Momentum (`15:20 IST` `Close>Open & >EMA20`, 2-Sided → `09:15 IST` exit) | `1 yr` (`6,252` bars) | 192 | 53.1% | `1.63` Idx / `1.20` ITM2 | `+₹76,706` ITM2 | — | `btst-nifty-paper` (Paper) |
+| **SENSEX BTST** | EOD Momentum (`15:20 IST` `Close>Open & >EMA20`, Long-Only → `09:15 IST` exit) | `2 yr` (`12,436` bars) | 188 | 58.5% | `1.94` Idx / `1.39` ITM2 | `+₹1,22,930` ITM2 | — | `btst-sensex-paper` (Paper) |
 | **ETH `4h`** | AI Renko `(14,6)` Brick `0.50%` + `EMA 200`, `Cap -8%` | `16m` (`3,000` bars) | 19 | 31.6% | `1.99` | `+76.98%` | `24.33%` | `ai-renko-eth-trader` (Watch small sample) |
 
 ### Tested & Rejected Strategies (Do Not Re-Build)
@@ -61,6 +63,7 @@
 | **BTC `1h`** | Chop `BB(20,2) + RSI(14)` (`ADX < 22`) | 139 | 54.0% | `0.91` | `-6.8%` | Negative edge |
 | **XAU/PAXG `1h`** | Asia Breakout (`00:00–07:00 UTC`) + `EMA 50` | 354 | 39.8% | `0.81` | `-17.5%` | Negative edge |
 | **XAU/PAXG `1h`** | Chop `BB(20,2) + RSI(14)` (`ADX < 22`) | 121 | 39.7% | `0.54` | `-18.9%` | Negative edge |
+| **NIFTY/SENSEX/MNQ/Crypto** | Sanket Dynamic EMA (`5/8/13/21 + EMA200 + RSI 60/40 + BB(21,1) SL`) | 85–525 | 33–52% | `0.82–1.29` | `-₹24k` to `-₹2.46L` ITM2 | Tight `BB(21,1)` stop gets chopped up; even Long-Only `PF 0.94` |
 
 ---
 
@@ -69,7 +72,7 @@
 - **Core Live Bot:** `ai-renko-nifty-live` (`Mode C Default`, `1 lot`, `8–16 DTE ITM1`)
 - **AI Renko Paper Benchmarks:** `ai-renko-nifty-exp-paper` (`Mode B` ST-Stretch+Safety, `Mode C` #3 Cap-120), `ai-renko-sensex-live` (`ST>=0.75%`), `ai-renko-sensex-ema200-paper`
 - **US Prop / Futures Paper:** `mnq-15m-airenko-paper` (`Book A 0.12%` & `Book B 0.20%`), `mnq-15m-nyorb-paper` (`NY-Open ORB+EMA50`)
-- **India Paper Alternatives:** `patrick-nifty-paper`, `patrick-nifty-maxnet-paper`, `ha-cci-dhan-paper`, `nifty-orb-st-paper`, `nifty-ic-paper`, `sweetspot-nifty-paper`, `redbar-trade1-paper`, `redbar-advanced-paper` *(TG silenced)*, `nov6-nifty-track1` *(TG silenced)*
+- **India Paper Alternatives:** `btst-nifty-paper` (`ITM2`), `btst-sensex-paper` (`ITM2`), `patrick-nifty-paper` (`ITM2`), `patrick-nifty-maxnet-paper` (`ITM2`), `ha-cci-dhan-paper`, `nifty-orb-st-paper`, `nifty-ic-paper`, `sweetspot-nifty-paper` (`ITM2`), `redbar-trade1-paper` (`ITM2`) *(removed redundant `nov6-nifty-track1` & `redbar-advanced-paper`)*
 - **Crypto & Bullion:** `btc-4h-squeeze-paper`, `binance-4h-airenko-paper`, `xau-1h-st-paper`, `ha-cci-btc-trader`, `ai-renko-eth-trader`
 - **Trade Managers & Infra:** `manual-binance-manager` *(active)*, `manual-redbar-manager` *(stopped)*, `trendrunner`, `cloudflared`
 
