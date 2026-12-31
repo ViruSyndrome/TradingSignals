@@ -95,7 +95,8 @@ async function scanOnce(dhan, st) {
     await notify(
       `${netOptRs > 0 ? '✅' : '🛑'} [PAPER EXIT BTST] ${SYM} ${p.side} (${p.optLabel})\n` +
       `Idx: ${p.entryIdx} → ${spot} | Opt: ₹${p.entryOpt} → ₹${exitOpt}\n` +
-      `Net: ${netOptRs >= 0 ? '+' : ''}₹${netOptRs} | Stats: ${st.wins}W/${st.trades - st.wins}L (${wr}%) | Cum: ₹${st.netOptRs}`
+      `Net Opt: ${netOptRs >= 0 ? '+' : ''}₹${netOptRs} | Fut: ${netFutRs >= 0 ? '+' : ''}₹${netFutRs}\n` +
+      `Stats: ${st.wins}W/${st.trades - st.wins}L (${wr}%) | Cum Opt: ₹${st.netOptRs} | Fut: ₹${st.netFutRs}`
     );
     return;
   }

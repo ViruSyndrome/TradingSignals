@@ -158,25 +158,29 @@ async function pollOnce(dhan, state) {
     for (const act of actions) {
       if (act.type === 'FULL_EXIT') {
         const netRs = Math.round((optLtp - p.entryOpt) * LOTS * LOT_QTY - FRICTION_RS_PER_LOT * LOTS);
+        const grossFutPts = p.side === 'LONG' ? (spot - p.entrySpot) : (p.entrySpot - spot);
+        const netFutRs = Math.round(grossFutPts * LOTS * LOT_QTY - FRICTION_RS_PER_LOT * LOTS);
         state.trades += 1;
         if (netRs > 0) state.wins += 1;
         state.netRs += netRs;
+        state.netFutRs = (state.netFutRs || 0) + netFutRs;
         state.closedTrades.push({
           side: p.side,
-          opt: p.opt?.label || 'ATM',
+          opt: p.opt?.label || 'ITM2',
           entryOpt: p.entryOpt,
           exitOpt: optLtp,
           entrySpot: p.entrySpot,
           exitSpot: spot,
           netRs,
+          netFutRs,
           reason: act.reason,
           maxStep: p.maxStep,
           entryAt: p.adoptedAt,
           exitAt: new Date().toISOString(),
         });
         if (state.closedTrades.length > 100) state.closedTrades = state.closedTrades.slice(-100);
-        console.log(`[${BOT_NAME}] EXIT ${p.side} (${act.reason}) | Opt ₹${p.entryOpt}→₹${optLtp} | Net ₹${netRs}`);
-        await notify(`🏁 [PAPER] NIFTY ${p.side} (${act.reason}) | ₹${p.entryOpt}→₹${optLtp} | Net ${netRs >= 0 ? '+' : ''}₹${netRs}`);
+        console.log(`[${BOT_NAME}] EXIT ${p.side} (${act.reason}) | Opt ₹${p.entryOpt}→₹${optLtp} (₹${netRs}) | Fut ₹${netFutRs}`);
+        await notify(`🏁 [PAPER] NIFTY ${p.side} (${act.reason}) | Opt ₹${p.entryOpt}→₹${optLtp} (${netRs >= 0 ? '+' : ''}₹${netRs}) | Fut ${netFutRs >= 0 ? '+' : ''}₹${netFutRs}`);
         state.pos = null;
         break;
       }

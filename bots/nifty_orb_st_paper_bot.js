@@ -90,17 +90,20 @@ async function closePos(dhan, st, exitIdx, reason) {
     });
   } catch {}
   const netOptRs = Math.round(((exitOpt - p.entryOpt) - OPT_FEE_PTS) * LOT_QTY);
+  const grossFutPts = p.side === 'LONG' ? (exitIdx - p.entryIdx) : (p.entryIdx - exitIdx);
+  const netFutRs = Math.round((grossFutPts - OPT_FEE_PTS) * LOT_QTY);
   st.trades += 1;
   if (netOptRs > 0) st.wins += 1;
   st.netOptRs += netOptRs;
-  st.recentTrades.push({ day: p.day, side: p.side, entryIdx: p.entryIdx, exitIdx, entryOpt: p.entryOpt, exitOpt, netOptRs, reason });
+  st.netFutRs = (st.netFutRs || 0) + netFutRs;
+  st.recentTrades.push({ day: p.day, side: p.side, entryIdx: p.entryIdx, exitIdx, entryOpt: p.entryOpt, exitOpt, netOptRs, netFutRs, reason });
   if (st.recentTrades.length > 30) st.recentTrades.shift();
   st.pos = null;
   const wr = ((st.wins / st.trades) * 100).toFixed(1);
   await notify(
     `${netOptRs > 0 ? '✅' : '🛑'} [EXIT PAPER] NIFTY 5m ORB+ST ${p.side} (${reason})\n` +
-    `Spot: ${p.entryIdx.toFixed(1)} → ${exitIdx.toFixed(1)} | Opt ${p.optLabel}: ₹${p.entryOpt} → ₹${exitOpt} (${netOptRs >= 0 ? '+' : ''}₹${netOptRs})\n` +
-    `Stats: ${st.wins}W/${st.trades - st.wins}L (${wr}%) | Net Opt: ${st.netOptRs >= 0 ? '+' : ''}₹${st.netOptRs}`
+    `Spot: ${p.entryIdx.toFixed(1)} → ${exitIdx.toFixed(1)} (${netFutRs >= 0 ? '+' : ''}₹${netFutRs}) | Opt ${p.optLabel}: ₹${p.entryOpt} → ₹${exitOpt} (${netOptRs >= 0 ? '+' : ''}₹${netOptRs})\n` +
+    `Stats: ${st.wins}W/${st.trades - st.wins}L (${wr}%) | Cum Opt: ₹${st.netOptRs} | Fut: ₹${st.netFutRs}`
   );
 }
 
