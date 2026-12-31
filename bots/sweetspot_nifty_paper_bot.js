@@ -134,8 +134,20 @@ async function pollOnce(dhan, state) {
   // Manage open paper position
   if (state.pos && fr) {
     const p = state.pos;
-    const optExit = await fetchOptionLiveOrEstExit(dhan, 'NIFTY', p.opt, p.entryOpt, spot, p.entrySpot, p.side);
-    const optLtp = Number(optExit?.ltp || p.entryOpt);
+    const estOpt = await fetchOptionLiveOrEstExit({
+      dhan,
+      securityId: p.opt?.securityId,
+      live: Boolean(p.opt?.live),
+      side: p.side,
+      entryIdx: p.entrySpot,
+      entryOpt: p.entryOpt,
+      exitIdx: spot,
+      delta: p.opt?.delta || 0.70,
+      entryTs: p.entryTs || Date.now(),
+      exitTs: Date.now(),
+      offline: false,
+    });
+    const optLtp = Number(estOpt > 0 ? estOpt : p.entryOpt);
     const { actions } = evaluateManualRedBarStep(p, {
       spot,
       optLtp,
@@ -189,8 +201,16 @@ async function pollOnce(dhan, state) {
   if (!okLong && !okShort) return;
 
   const side = okLong ? 'LONG' : 'SHORT';
-  const opt = await resolveSwingOption(dhan, 'NIFTY', side, spot, { minDte: 7, maxDte: 25, strikeMode: 'atm' });
-  const entryOpt = Number(opt?.ltp || 150);
+  const opt = await resolveSwingOption({
+    dhan,
+    symbol: 'NIFTY',
+    side,
+    spot,
+    minDteDays: 15,
+    maxDteDays: 25,
+    strikeMode: 'itm2',
+  });
+  const entryOpt = Number(opt?.ltp || 250);
   const g = computeRelativeGrid(fr, side, spot);
   state.pos = {
     sym: 'NIFTY',

@@ -54,7 +54,7 @@ const LOTS = Math.max(1, Number(process.env.TRADE1_LOTS || 1));
 const MULT = 65;
 const FUT_COST_PTS = 9.3;
 const OPT_COST_PTS = 1.5;
-const MIN_DTE_DAYS = 7;
+const MIN_DTE_DAYS = 15;
 const MAX_DTE_DAYS = 25;
 const POLL_MS = Math.max(30000, Number(process.env.TRADE1_POLL_MS || 97000));
 const PATRICK_RESERVE_RS = Math.max(0, Number(process.env.TRADE1_PATRICK_RESERVE_RS || 20000));
@@ -383,7 +383,7 @@ async function scanOnce(dhan, botState) {
                 spot: b.c,
                 minDteDays: MIN_DTE_DAYS,
                 maxDteDays: MAX_DTE_DAYS,
-                strikeMode: 'atm',
+                strikeMode: 'itm2',
                 offline: OFFLINE,
               });
               let liveOrderPlaced = false;
