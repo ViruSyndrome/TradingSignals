@@ -7,8 +7,8 @@ module.exports = {
       env: {
         PORT: '3001',
         TELEGRAM_POLLING: 'false',
-        NOTIFY_TELEGRAM: 'true',
-        REDBAR_TELEGRAM: 'true',
+        NOTIFY_TELEGRAM: 'false',
+        REDBAR_TELEGRAM: 'false',
         NOV6_STATE_DIR: './archive/nov6-close',
         REDBAR_BOT_INSTRUMENTS: 'NIFTY',
         DHAN_AUTO_INSTRUMENTS: 'NIFTY',
@@ -254,8 +254,8 @@ module.exports = {
       env: {
         PORT: '3002',
         TELEGRAM_POLLING: 'false',
-        REDBAR_TELEGRAM: 'true',
-        NOTIFY_TELEGRAM: 'true',
+        REDBAR_TELEGRAM: 'false',
+        NOTIFY_TELEGRAM: 'false',
         REDBAR_BOT_INSTRUMENTS: 'NIFTY',
         REDBAR_AUTO_TRADE: 'false',
         DHAN_AUTO_TRADE: 'false',
